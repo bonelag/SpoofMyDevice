@@ -1,6 +1,7 @@
 package com.devicespooflab.hooks;
 
 import android.annotation.SuppressLint;
+import android.app.Application;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -27,116 +28,116 @@ import com.devicespooflab.hooks.hooks.SystemPropertiesHooks;
 import com.devicespooflab.hooks.hooks.TelephonyHooks;
 import com.devicespooflab.hooks.hooks.VendorSystemPropertiesHooks;
 import com.devicespooflab.hooks.hooks.WebViewHooks;
+import com.devicespooflab.hooks.utils.ApplicationHookCoordinator;
 import com.devicespooflab.hooks.utils.ConfigManager;
+import com.devicespooflab.hooks.utils.AtomicProfileStateWriter;
 import com.devicespooflab.hooks.utils.HookSafetyPolicy;
+import com.devicespooflab.hooks.utils.StartupIdentityCoordinator;
+import com.devicespooflab.hooks.utils.ApplicationIdentityEpoch;
 import com.devicespooflab.hooks.utils.NativeIdentity;
+import com.devicespooflab.hooks.utils.RuntimeSdkScope;
 import com.devicespooflab.hooks.utils.ScopedHardwareRuntime;
-import com.devicespooflab.hooks.utils.StartupConfigLoad;
 
-import java.lang.reflect.Method;
 import java.util.Map;
+import java.io.File;
+import org.json.JSONObject;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.IXposedHookLoadPackage;
-import de.robv.android.xposed.XC_MethodReplacement;
 import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 /**
- * Main entry point for DeviceSpoofLabs-Hooks LSPosed module.
+ * Device identity runtime loaded only after a boot-ready primary application context exists.
  *
  * STANDALONE MODULE - No Magisk dependency.
  *
  * This module hooks Android APIs to spoof device identifiers and properties
  * that some apps read directly from Java APIs or SystemProperties.
  */
-public class MainHook implements IXposedHookLoadPackage {
+public final class MainHook {
 
     private static final String TAG = "SpoofMyDevice";
     private static final String MODULE_PACKAGE = "com.spoofmydevice";
     private static final int REAL_SDK_INT = Build.VERSION.SDK_INT;
+    private static final Set<String> PROPERTY_HOOK_PROCESSES = ConcurrentHashMap.newKeySet();
     private static final Set<String> INITIALIZED_HOOK_PROCESSES = ConcurrentHashMap.newKeySet();
     private static final Set<String> CONFIG_RECEIVER_PROCESSES = ConcurrentHashMap.newKeySet();
     private static final Map<String, HookSession> HOOK_SESSIONS = new ConcurrentHashMap<>();
 
+    private MainHook() { }
+
     private static boolean isBootReady() {
-        try {
-            // Read fresh, original properties. Never trust a cached true value or our own hooks.
-            Method getter = BootPropertyReader.GETTER;
-            String completed = (String) XposedBridge.invokeOriginalMethod(
-                getter, null, new Object[]{"sys.boot_completed"});
-            String animation = (String) XposedBridge.invokeOriginalMethod(
-                getter, null, new Object[]{"init.svc.bootanim"});
-            return HookSafetyPolicy.isBootReady(completed, animation);
-        } catch (Throwable ignored) {
-            return false;
-        }
+        return ModuleEntry.isBootReady();
     }
 
     private static boolean isEligibleApplication(XC_LoadPackage.LoadPackageParam lpparam) {
-        if (lpparam.appInfo == null) {
-            return false;
-        }
-        try {
-            return HookSafetyPolicy.canInitializePackage(
-                lpparam.isFirstApplication,
-                lpparam.packageName,
-                lpparam.processName,
-                android.os.Process.myUid(),
-                lpparam.appInfo.flags
-            );
-        } catch (Throwable ignored) {
-            return false;
-        }
+        return ModuleEntry.isEligibleApplication(lpparam);
     }
 
-    @Override
-    public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
-        // The companion APK can also be loaded by another app or a system host.
-        // Do not resolve its UI classes or install activation hooks in those processes.
-        if (!isEligibleApplication(lpparam)) {
-            return;
-        }
-
-        // No preferences, providers, workers, or Application hooks during boot.
-        // Apps launched in this window keep real values until their next process start.
-        if (!isBootReady()) {
-            return;
-        }
-
-        if (MODULE_PACKAGE.equals(lpparam.packageName)) {
-            hookActivationCheck(lpparam);
-            return;
-        }
-
+    /** Invoked reflectively after Android creates a validated context, before application construction. */
+    public static boolean initializeBeforeApplicationCreated(
+        XC_LoadPackage.LoadPackageParam lpparam, Context context
+    ) {
+        if (!isEligibleApplication(lpparam) || !isBootReady() || context == null
+            || MODULE_PACKAGE.equals(lpparam.packageName)
+            || !HookSafetyPolicy.matchesApplicationContext(lpparam.packageName, context.getPackageName(),
+                context.getApplicationInfo().uid, android.os.Process.myUid(),
+                Looper.getMainLooper() != null && Looper.myLooper() == Looper.getMainLooper())) return false;
         String processName = lpparam.processName == null ? lpparam.packageName : lpparam.processName;
-        HookSession session = new HookSession(lpparam);
-        if (HOOK_SESSIONS.putIfAbsent(processName, session) != null) {
-            return;
+        MainHook runtime = new MainHook();
+        HookSession created = runtime.new HookSession(lpparam);
+        HookSession session = HOOK_SESSIONS.putIfAbsent(processName, created);
+        if (session == null) session = created;
+        session.context = context;
+        session.mainHandler = new Handler(Looper.getMainLooper());
+        boolean ready = session.startupCoordinator.prepare();
+        if (ready) {
+            session.identityEpoch.accept(ConfigManager.currentProperties());
+            XposedBridge.log(TAG + ": Complete startup identity ready before Application construction for "
+                + lpparam.packageName + ", assigned=" + ConfigManager.hasAssignedProfile());
+            session.recordStartupIdentity();
         }
-        // Only register lifecycle hooks here; no configuration transport under LoadedApk locks.
-        hookApplicationCreationForInitialization(lpparam, session);
-        hookApplicationAttachForInitialization(lpparam, session);
+        return ready;
     }
 
-    private void initializeHooks(XC_LoadPackage.LoadPackageParam lpparam) {
+    /** Configuration IPC and live reload registration still wait for successful primary creation. */
+    public static void initializeAfterApplicationCreated(
+        XC_LoadPackage.LoadPackageParam lpparam, Application application
+    ) {
+        if (!isEligibleApplication(lpparam) || !isBootReady() || application == null
+            || MODULE_PACKAGE.equals(lpparam.packageName)
+            || application.getBaseContext() == null
+            || !lpparam.packageName.equals(application.getPackageName())
+            || !lpparam.packageName.equals(application.getBaseContext().getPackageName())
+            || Looper.getMainLooper() == null || Looper.myLooper() != Looper.getMainLooper()) {
+            return;
+        }
         String processName = lpparam.processName == null ? lpparam.packageName : lpparam.processName;
-        if (!INITIALIZED_HOOK_PROCESSES.add(processName)) {
+        HookSession session = HOOK_SESSIONS.get(processName);
+        if (session == null) {
+            XposedBridge.log(TAG + ": Startup context hook was not reached; late identity installation skipped for " + lpparam.packageName);
+            return;
+        }
+        session.application = application;
+        session.context = application.getBaseContext();
+        session.mainHandler = new Handler(Looper.getMainLooper());
+        XposedBridge.log(TAG + ": Deferred runtime loaded after Application.onCreate for " + lpparam.packageName);
+        session.hookCoordinator.applicationAttached();
+        session.hookCoordinator.applicationCreated();
+    }
+
+    private void initializePropertyHooks(XC_LoadPackage.LoadPackageParam lpparam) {
+        String processName = lpparam.processName == null ? lpparam.packageName : lpparam.processName;
+        if (!PROPERTY_HOOK_PROCESSES.add(processName)) {
             return;
         }
 
         // Capture real fields before SystemProperties hooks can affect Build initialization.
         BuildHooks.captureOriginals(lpparam.classLoader);
-
-        NativeIdentity.install(lpparam.classLoader);
-        IdentitySurfaceHooks.hook(lpparam);
 
         try {
             SystemPropertiesHooks.hook(lpparam);
@@ -158,6 +159,25 @@ public class MainHook implements IXposedHookLoadPackage {
         } catch (Exception exception) {
             XposedBridge.log(TAG + ": JavaSystemPropertyHooks failed: " + exception.getMessage());
         }
+    }
+
+    private void initializeHooks(XC_LoadPackage.LoadPackageParam lpparam) {
+        String processName = lpparam.processName == null ? lpparam.packageName : lpparam.processName;
+        if (!INITIALIZED_HOOK_PROCESSES.add(processName)) return;
+
+        BuildHooks.captureOriginals(lpparam.classLoader);
+        // Resolve native/platform APIs against the physical OS before applying assigned Build.
+        try (RuntimeSdkScope.Lease runtime = BuildHooks.useRuntimeSdk()) {
+            initializeRuntimeHooks(lpparam);
+        }
+        BuildHooks.hook(lpparam);
+        XposedBridge.log(TAG + ": All hooks initialized for " + lpparam.packageName);
+    }
+
+    private void initializeRuntimeHooks(XC_LoadPackage.LoadPackageParam lpparam) {
+        NativeIdentity.install(lpparam.classLoader);
+        IdentitySurfaceHooks.hook(lpparam);
+        initializePropertyHooks(lpparam);
 
         try {
             GetPropHooks.hook(lpparam);
@@ -252,68 +272,6 @@ public class MainHook implements IXposedHookLoadPackage {
             XposedBridge.log(TAG + ": PackageManagerHooks failed: " + exception.getMessage());
         }
 
-        // Resolve/install other hooks using the real Android version first.
-        BuildHooks.hook(lpparam);
-
-        XposedBridge.log(TAG + ": All hooks initialized for " + lpparam.packageName);
-    }
-
-    private void hookApplicationCreationForInitialization(XC_LoadPackage.LoadPackageParam lpparam, HookSession session) {
-        try {
-            XposedHelpers.findAndHookMethod("android.app.Instrumentation", lpparam.classLoader, "newApplication",
-                ClassLoader.class, String.class, Context.class, new XC_MethodHook() {
-                    @Override protected void beforeHookedMethod(MethodHookParam param) {
-                        session.prepareStartup((Context) param.args[2]);
-                    }
-                });
-        } catch (Throwable unavailable) {
-            XposedBridge.log(TAG + ": Early application creation hook unavailable: " + unavailable);
-        }
-    }
-
-    private void hookApplicationAttachForInitialization(
-        XC_LoadPackage.LoadPackageParam lpparam,
-        HookSession session
-    ) {
-        try {
-            XposedHelpers.findAndHookMethod(
-                "android.app.Application",
-                lpparam.classLoader,
-                "attach",
-                android.content.Context.class,
-                new XC_MethodHook() {
-                    @Override protected void beforeHookedMethod(MethodHookParam param) {
-                        session.prepareStartup((Context) param.args[0]);
-                    }
-                    @Override
-                    protected void afterHookedMethod(MethodHookParam param) {
-                        if (!isEligibleApplication(lpparam) || !isBootReady()) {
-                            return;
-                        }
-                        try {
-                            Context context = (Context) param.args[0];
-                            if (context == null || !lpparam.packageName.equals(context.getPackageName())) {
-                                return;
-                            }
-                            Looper mainLooper = Looper.getMainLooper();
-                            if (mainLooper == null) {
-                                return;
-                            }
-                            ConfigManager.init(lpparam.packageName);
-                            if (session.mainHandler == null) session.mainHandler = new Handler(mainLooper);
-                            session.context = context;
-                            // The worker posts hook installation after the attach callback returns.
-                            XposedBridge.log(TAG + ": Config loader attached for " + lpparam.packageName);
-                            session.requestReload();
-                        } catch (Throwable throwable) {
-                            XposedBridge.log(TAG + ": Failed to initialize hooks after attach for " + lpparam.packageName + ": " + throwable.getMessage());
-                        }
-                    }
-                }
-            );
-        } catch (Throwable throwable) {
-            XposedBridge.log(TAG + ": Failed to hook Application.attach initialization path: " + throwable.getMessage());
-        }
     }
 
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
@@ -353,37 +311,26 @@ public class MainHook implements IXposedHookLoadPackage {
         private final XC_LoadPackage.LoadPackageParam lpparam;
         private final AtomicBoolean reloadRequested = new AtomicBoolean();
         private final AtomicBoolean reloadRunning = new AtomicBoolean();
-        private final AtomicBoolean startupStarted = new AtomicBoolean();
+        private final ApplicationHookCoordinator hookCoordinator;
         private volatile Handler mainHandler;
+        private volatile Application application;
         private volatile Context context;
+        private final StartupIdentityCoordinator startupCoordinator;
+        private final ApplicationIdentityEpoch identityEpoch = new ApplicationIdentityEpoch();
 
         private HookSession(XC_LoadPackage.LoadPackageParam lpparam) {
             this.lpparam = lpparam;
-        }
-
-        private void prepareStartup(Context suppliedContext) {
-            if (suppliedContext == null || !lpparam.packageName.equals(suppliedContext.getPackageName())
-                || !isEligibleApplication(lpparam) || !isBootReady() || Looper.getMainLooper() == null
-                || !startupStarted.compareAndSet(false, true)) return;
-            ConfigManager.init(lpparam.packageName);
-            mainHandler = new Handler(Looper.getMainLooper());
-            context = suppliedContext;
-            FutureTask<Boolean> localLoad = new FutureTask<>(() -> {
-                if (!isBootReady()) return false;
-                try {
-                    return ConfigManager.loadStartupCache(suppliedContext,
-                        snapshot -> ScopedHardwareRuntime.prepare(suppliedContext, snapshot));
-                } finally {
-                    mainHandler.post(this::applyCurrentConfig);
-                }
+            startupCoordinator = new StartupIdentityCoordinator(this::canPrepareStartup, () -> {
+                ConfigManager.init(lpparam.packageName);
+                return ConfigManager.loadStartupCache(context,
+                    snapshot -> ScopedHardwareRuntime.prepareStartup(context, snapshot));
+            }, () -> {
+                if (ConfigManager.hasAssignedProfile()) initializeHooks(lpparam);
             });
-            ConfigWorker.EXECUTOR.execute(localLoad);
-            if (!StartupConfigLoad.await(localLoad)) {
-                XposedBridge.log(TAG + ": Startup cache unavailable within bounded deadline for " + lpparam.packageName);
-            }
-            // The lightweight snapshot may be ready while virtual-file preparation is still
-            // running. Do not defer property/Build hooks past Application.onCreate in that case.
-            if (isBootReady()) applyCurrentConfig();
+            hookCoordinator = new ApplicationHookCoordinator(this::canApplyConfig, task -> {
+                Handler handler = mainHandler;
+                if (handler != null) handler.post(task);
+            }, this::requestReload, this::applyCurrentConfig);
         }
 
         private void requestReload() {
@@ -409,10 +356,12 @@ public class MainHook implements IXposedHookLoadPackage {
                         if (attachedContext == null || attachedHandler == null) {
                             return;
                         }
+                        // ConfigManager's initialization and all transports belong on this worker.
+                        ConfigManager.init(lpparam.packageName);
                         registerConfigChangeReceiver(attachedContext, this);
                         if (ConfigManager.forceReload(attachedContext,
                             snapshot -> ScopedHardwareRuntime.prepare(attachedContext, snapshot))) {
-                            attachedHandler.post(this::applyCurrentConfig);
+                            hookCoordinator.snapshotReady();
                         }
                     } catch (Throwable throwable) {
                         XposedBridge.log(TAG + ": Background config load failed for "
@@ -428,17 +377,56 @@ public class MainHook implements IXposedHookLoadPackage {
             }
         }
 
-        private void applyCurrentConfig() {
-            Context attachedContext = context;
-            if (attachedContext == null || !isEligibleApplication(lpparam) || !isBootReady()) {
-                return;
-            }
+        private boolean canApplyConfig() {
+            Handler handler = mainHandler;
+            return application != null && canPrepareStartup() && handler != null;
+        }
+
+        private boolean canPrepareStartup() {
+            Handler handler = mainHandler;
+            return context != null && handler != null && Looper.myLooper() == handler.getLooper()
+                && lpparam.packageName.equals(context.getPackageName())
+                && isEligibleApplication(lpparam) && isBootReady();
+        }
+
+        private void recordStartupIdentity() {
             try {
+                JSONObject report = new JSONObject();
+                report.put("phase", "before-application-construction");
+                report.put("package", lpparam.packageName);
+                report.put("process", android.os.Process.myPid());
+                report.put("assigned", ConfigManager.hasAssignedProfile());
+                report.put("model", Build.MODEL);
+                report.put("brand", Build.BRAND);
+                report.put("sdk", Build.VERSION.SDK_INT);
+                report.put("native_available", NativeIdentity.isAvailable());
+                report.put("generation", ScopedHardwareRuntime.current().generation);
+                Class<?> properties = Class.forName("android.os.SystemProperties");
+                java.lang.reflect.Method getter = properties.getDeclaredMethod("get", String.class);
+                report.put("marketing_name", getter.invoke(null, "ro.product.nickname"));
+                report.put("soc_manufacturer", getter.invoke(null, "ro.soc.manufacturer"));
+                AtomicProfileStateWriter.write(new File(context.getApplicationInfo().dataDir, "cache/smd_startup_report.json"),
+                    report.toString(2), false);
+            } catch (Throwable error) {
+                XposedBridge.log(TAG + ": Startup identity report unavailable: " + error);
+            }
+        }
+
+        private void applyCurrentConfig() {
+            if (!canApplyConfig()) return;
+            try {
+                if (identityEpoch.accept(ConfigManager.currentProperties())) {
+                    // Arbitrary Application/static/native caches need a fresh process.
+                    // This is only the already-validated scoped app, never a system process.
+                    XposedBridge.log(TAG + ": Effective identity changed; closing app process for a fresh startup: " + lpparam.packageName);
+                    System.exit(0);
+                    return;
+                }
                 if (ConfigManager.hasAssignedProfile()) {
                     initializeHooks(lpparam);
                 }
                 String processName = lpparam.processName == null ? lpparam.packageName : lpparam.processName;
-                if (INITIALIZED_HOOK_PROCESSES.contains(processName)) {
+                if (PROPERTY_HOOK_PROCESSES.contains(processName)) {
                     WebViewHooks.refreshRuntimeSdkGuard(lpparam);
                     // Also restore original Build fields when a profile is removed.
                     BuildHooks.reapply(lpparam.classLoader, lpparam.packageName);
@@ -451,7 +439,7 @@ public class MainHook implements IXposedHookLoadPackage {
     }
 
     private static final class ConfigWorker {
-        // Lazy holder: no worker is created when LSPosed loads MainHook during boot.
+        // Lazy holder: runtime class loading still does not create a configuration worker.
         private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor(task -> {
             Thread thread = new Thread(task, "spoofmydevice-config");
             thread.setDaemon(true);
@@ -459,42 +447,4 @@ public class MainHook implements IXposedHookLoadPackage {
         });
     }
 
-    private static final class BootPropertyReader {
-        private static final Method GETTER = findGetter();
-
-        private static Method findGetter() {
-            try {
-                Class<?> properties = Class.forName("android.os.SystemProperties");
-                Method getter = properties.getDeclaredMethod("get", String.class);
-                getter.setAccessible(true);
-                return getter;
-            } catch (ReflectiveOperationException exception) {
-                throw new IllegalStateException("Original boot properties unavailable", exception);
-            }
-        }
-    }
-
-    private void hookActivationCheck(XC_LoadPackage.LoadPackageParam lpparam) {
-        try {
-            XposedHelpers.findAndHookMethod(
-                "com.devicespooflab.hooks.MainActivity",
-                lpparam.classLoader,
-                "isModuleActivated",
-                XC_MethodReplacement.returnConstant(true)
-            );
-            XposedBridge.log(TAG + ": Activation check hooked for companion app");
-        } catch (Throwable throwable) {
-            XposedBridge.log(TAG + ": Failed to hook activation check: " + throwable.getMessage());
-        }
-
-        try {
-            XposedHelpers.findAndHookMethod(
-                "com.devicespooflab.hooks.ui.SpoofAppState",
-                lpparam.classLoader,
-                "isModuleActivated",
-                XC_MethodReplacement.returnConstant(true)
-            );
-        } catch (Throwable ignored) {
-        }
-    }
 }

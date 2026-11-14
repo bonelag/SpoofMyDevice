@@ -81,7 +81,7 @@ Key runtime properties:
 - A temporary transport failure preserves the last valid snapshot.
 - A valid unassignment clears the active profile and restores captured `Build` values.
 - Config reload requests are coalesced on a background worker.
-- A validated primary application can prepare a direct-file startup cache before creation with a 100 ms wait limit. Full configuration transport starts on the worker after `Application.attach`; package class-loader callbacks do not start transport.
+- A validated primary application's successful `Application.onCreate` completion starts configuration loading through the main queue and a background worker. `Application.attach` records its context only. Build/property, Java and native identity hooks are installed afterward through the main handler; application creation never waits for a cache or applies early identity. Native/platform API resolution uses the physical SDK before assigned Build values are applied. See [SMD startup deferral](docs/soft-reboot-startup-hardening-2026-11-14.md).
 - Companion activation checks use the same primary-application, protected-process, and boot checks as target hooks.
 - Active SDK properties are capped at the physical OS API while saved profiles retain their requested values. WebView/Chromium and supported native-library initializer guards use the physical SDK when the effective SDK differs from the OS SDK. Matching initial SDKs avoid global dispatch/class-loading hooks; installed guards return immediately when later settings match. User-agent callbacks are registered once per WebSettings implementation.
 - Native hooks guard against tracing reentry and preserve bionic property handles and callback serials.

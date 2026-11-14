@@ -21,6 +21,12 @@ public final class HookSafetyPolicy {
         return uid < 0 || appId < FIRST_APPLICATION_UID || appId > LAST_APPLICATION_UID;
     }
 
+    public static boolean matchesApplicationContext(String packageName, String contextPackage,
+                                                    int applicationUid, int processUid, boolean mainThread) {
+        return mainThread && applicationUid == processUid && !isProtectedUid(processUid)
+            && !isProtectedPackage(packageName) && packageName.equals(contextPackage);
+    }
+
     /** Applies to every module entry path, including the companion activation check. */
     public static boolean canInitializePackage(
         boolean isFirstApplication,

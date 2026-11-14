@@ -137,10 +137,8 @@ public class ConfigManager {
         });
     }
 
-    /** Startup cache worker uses no preferences/provider/Binder transport. */
+    /** Local-only startup preparation: no preferences, provider, Binder or partial publication. */
     public static boolean loadStartupCache(Context context, java.util.function.Consumer<RuntimeConfigStore.Snapshot> prepare) {
-        // First startup has no old assigned view. Publish the lightweight identity before the
-        // worker creates virtual files so Build/marketing/build-description reads can start early.
         return STORE.reloadForStartup(() -> runtimeCompatible(readFromDirectFiles(targetPackageName, true)), prepare);
     }
 
@@ -158,6 +156,8 @@ public class ConfigManager {
         return STORE.current().hasAssignedProfile();
     }
 
+    public static Map<String, String> currentProperties() { return STORE.current().properties; }
+
     public static HardwareIdentity hardwareIdentity() {
         return STORE.current().hardware;
     }
@@ -167,22 +167,22 @@ public class ConfigManager {
         boolean allowDefault = !isSystemPackage(packageName);
         // All transports run on the worker, even XSharedPreferences constructors/getters.
         try {
-            RuntimeConfigStore.Snapshot configFromXsp = readFromXSharedPrefs(packageName, allowDefault);
-            if (configFromXsp != null) {
-                return configFromXsp;
-            }
-        } catch (Throwable t) {
-            XposedBridge.log("SpoofMyDevice: readFromXSharedPrefs failed: " + t.getMessage());
-        }
-
-        // 2. Try direct file read
-        try {
             RuntimeConfigStore.Snapshot configFromDisk = readFromDirectFiles(packageName, allowDefault);
             if (configFromDisk != null) {
                 return configFromDisk;
             }
         } catch (Throwable t) {
             XposedBridge.log("SpoofMyDevice: readFromDirectFiles failed: " + t.getMessage());
+        }
+
+        // Startup and live reloads share the same authoritative complete JSON source.
+        try {
+            RuntimeConfigStore.Snapshot configFromXsp = readFromXSharedPrefs(packageName, allowDefault);
+            if (configFromXsp != null) {
+                return configFromXsp;
+            }
+        } catch (Throwable t) {
+            XposedBridge.log("SpoofMyDevice: readFromXSharedPrefs failed: " + t.getMessage());
         }
 
         // 3. Try ContentProvider
@@ -238,7 +238,10 @@ public class ConfigManager {
     }
 
     private static RuntimeConfigStore.Snapshot readFromDirectFiles(String packageName, boolean allowDefault) {
+        File sharedDirectory = SharedProfileLocation.directory();
+        String sharedPath = sharedDirectory == null ? "" : new File(sharedDirectory, "app_profiles.json").getAbsolutePath();
         String[] paths = new String[]{
+            sharedPath,
             "/data/user/0/com.spoofmydevice/files/app_profiles.json",
             "/data/data/com.spoofmydevice/files/app_profiles.json",
             "/data/user_de/0/com.spoofmydevice/files/app_profiles.json",
@@ -247,19 +250,11 @@ public class ConfigManager {
         for (String path : paths) {
             try {
                 File file = new File(path);
-                if (file.exists() && file.canRead() && file.length() <= MAX_PROFILE_BYTES) {
-                    try (FileInputStream fis = new FileInputStream(file)) {
-                        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-                        byte[] buffer = new byte[4096];
-                        int count;
-                        while ((count = fis.read(buffer)) != -1) {
-                            if (bytes.size() + count > MAX_PROFILE_BYTES) {
-                                throw new IllegalStateException("Profile state exceeds size limit");
-                            }
-                            bytes.write(buffer, 0, count);
-                        }
+                if (file.isFile() && file.canRead() && file.length() <= MAX_PROFILE_BYTES) {
+                    {
+                        byte[] bytes = LockedProfileStateFile.read(file, MAX_PROFILE_BYTES);
                         RuntimeConfigStore.Snapshot parsed = ProfileConfigResolver.resolveJson(
-                            new String(bytes.toByteArray(), StandardCharsets.UTF_8), packageName, allowDefault
+                            new String(bytes, StandardCharsets.UTF_8), packageName, allowDefault
                         );
                         if (parsed != null) {
                             XposedBridge.log("SpoofMyDevice: Loaded profile state from " + path + " for " + packageName);
@@ -791,6 +786,8 @@ public class ConfigManager {
         if (key == null || key.isEmpty()) {
             return null;
         }
+        if (key.equals("ro.hardware.fingerprint") || key.equals("ro.boot.fpsensor") || key.equals("ro.boot.fp")
+            || key.equals("vendor.fingerprint.hwid") || key.equals("persist.vendor.fingerprint.vendor")) return "hardware_components";
         if (key.contains("marketname") || key.contains("market.name") || key.contains("market_name")
             || key.contains("marketing_name") || key.equals("ro.product.nickname") || key.equals("ro.config.devicename")
             || key.equals("persist.sys.devicename") || key.equals("ro.product.publicname") || key.contains(".petname")

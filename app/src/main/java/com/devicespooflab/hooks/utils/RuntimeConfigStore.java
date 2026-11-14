@@ -33,17 +33,16 @@ public final class RuntimeConfigStore {
         }
     }
 
-    /** Only the initial cache may publish before disk views are prepared. Live reloads use reload(). */
+    /** The initial snapshot also waits for complete disk views; readers never see a partial identity. */
     public boolean reloadForStartup(Supplier<Snapshot> loader, Consumer<Snapshot> prepare) {
-        Snapshot loaded;
         synchronized (reloadLock) {
             if (!snapshot.fromEmbeddedDefaults) return false;
-            loaded = loader.get();
+            Snapshot loaded = loader.get();
             if (loaded == null) return false;
+            prepare.accept(loaded);
             snapshot = loaded;
+            return true;
         }
-        prepare.accept(loaded);
-        return true;
     }
 
     public static final class Snapshot {

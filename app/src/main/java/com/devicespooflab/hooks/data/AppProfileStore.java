@@ -6,24 +6,28 @@ import android.content.SharedPreferences;
 import android.os.Build;
 
 import com.devicespooflab.hooks.utils.ConfigManager;
+import com.devicespooflab.hooks.utils.SharedProfileStatePublisher;
+import com.devicespooflab.hooks.utils.SharedProfileLocation;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
+import com.devicespooflab.hooks.utils.AtomicProfileStateWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 public final class AppProfileStore {
 
     public static final String FILE_NAME = "app_profiles.json";
     private static final int FORMAT_VERSION = 1;
+    private static final Object STATE_IO_LOCK = new Object();
 
     private final ConfigFileManager configFileManager;
 
@@ -93,17 +97,26 @@ public final class AppProfileStore {
     }
 
     public State load(Context context) throws Exception {
+        synchronized (STATE_IO_LOCK) { return loadLocked(context); }
+    }
+
+    private State loadLocked(Context context) throws Exception {
         String content = readFile(getStoreFile(context));
         State state = parse(content);
         try {
             exportToSharedPreferences(context, state, content);
-            exportToSharedTmp(content);
-        } catch (Throwable ignored) {
+            exportToSharedTmp(context, content);
+        } catch (Throwable error) {
+            android.util.Log.w("SpoofMyDevice", "Shared profile export failed during load", error);
         }
         return state;
     }
 
     public void save(Context context, State state) throws Exception {
+        synchronized (STATE_IO_LOCK) { saveLocked(context, state); }
+    }
+
+    private void saveLocked(Context context, State state) throws Exception {
         if (state.getProfiles().isEmpty()) {
             throw new IllegalArgumentException("At least one profile is required.");
         }
@@ -125,46 +138,46 @@ public final class AppProfileStore {
 
         File storeFile = getStoreFile(context);
         String jsonString = root.toString(2);
-        try (FileOutputStream outputStream = new FileOutputStream(storeFile, false)) {
-            outputStream.write(jsonString.getBytes(StandardCharsets.UTF_8));
-        }
+        AtomicProfileStateWriter.write(storeFile, jsonString, false);
 
-        try {
-            exportToSharedPreferences(context, state, jsonString);
-            exportToSharedTmp(jsonString);
-        } catch (Throwable ignored) {
-        }
+        exportToSharedPreferences(context, state, jsonString);
+        exportToSharedTmp(context, jsonString);
 
         context.sendBroadcast(new Intent(ConfigManager.ACTION_CONFIG_CHANGED));
     }
 
-    private void exportToSharedTmp(String jsonString) {
+    private void exportToSharedTmp(Context context, String jsonString) throws Exception {
         if (jsonString == null || jsonString.isEmpty()) {
             return;
         }
-        try {
-            File dir = new File("/data/local/tmp/spoofmydevice");
-            if (!dir.exists()) {
-                dir.mkdirs();
+        File sharedDirectory = SharedProfileLocation.directory();
+        if (sharedDirectory != null) {
+            try {
+                AtomicProfileStateWriter.write(new File(sharedDirectory, FILE_NAME), jsonString, true);
+            } catch (Exception unavailable) {
+                android.util.Log.w("SpoofMyDevice", "LSPosed shared state publication unavailable", unavailable);
             }
-            dir.setReadable(true, false);
-            dir.setWritable(true, false);
-            dir.setExecutable(true, false);
-
-            File targetFile = new File(dir, "app_profiles.json");
-            try (FileOutputStream fos = new FileOutputStream(targetFile, false)) {
-                fos.write(jsonString.getBytes(StandardCharsets.UTF_8));
-            }
-            targetFile.setReadable(true, false);
-            targetFile.setWritable(true, false);
-        } catch (Throwable ignored) {
         }
-
-        try {
-            Runtime.getRuntime().exec(new String[]{"su", "-c", "mkdir -p /data/local/tmp/spoofmydevice && chmod 777 /data/local/tmp/spoofmydevice && chmod 666 /data/local/tmp/spoofmydevice/*"});
-        } catch (Throwable ignored) {
-        }
+        File targetFile = new File("/data/local/tmp/spoofmydevice", FILE_NAME);
+        SharedProfileStatePublisher.publish(targetFile, jsonString, context.getCacheDir(),
+            (target, content) -> AtomicProfileStateWriter.write(target, content, true),
+            (source, target) -> {
+                File rootStage = new File(target.getParentFile(), source.getName() + ".new");
+                String script = "mkdir -p " + quotePath(target.getParent())
+                    + " && cat " + quotePath(source.getAbsolutePath()) + " > " + quotePath(rootStage.getAbsolutePath())
+                    + " && cmp -s " + quotePath(source.getAbsolutePath()) + " " + quotePath(getStoreFile(context).getAbsolutePath())
+                    + " && chmod 666 " + quotePath(rootStage.getAbsolutePath())
+                    + " && mv -f " + quotePath(rootStage.getAbsolutePath()) + " " + quotePath(target.getAbsolutePath());
+                Process export = Runtime.getRuntime().exec(new String[]{"su", "-c", script});
+                if (!export.waitFor(3, TimeUnit.SECONDS)) {
+                    export.destroy();
+                    throw new java.io.IOException("Root profile export timed out");
+                }
+                if (export.exitValue() != 0) throw new java.io.IOException("Root profile export failed; shared state was not updated");
+            });
     }
+
+    private static String quotePath(String path) { return "'" + path.replace("'", "'\\''") + "'"; }
 
     public File getStoreFile(Context context) {
         return new File(context.getFilesDir(), FILE_NAME);
@@ -189,7 +202,26 @@ public final class AppProfileStore {
             return;
         }
         try {
-            exportToSinglePreferences(context.getSharedPreferences("app_profiles", Context.MODE_PRIVATE), state, jsonString);
+            SharedPreferences preferences;
+            try {
+                // LSPosed redirects this supported mode to a module-owned shared directory.
+                preferences = context.getSharedPreferences("app_profiles", Context.MODE_WORLD_READABLE);
+            } catch (SecurityException inactiveModule) {
+                preferences = context.getSharedPreferences("app_profiles", Context.MODE_PRIVATE);
+            }
+            exportToSinglePreferences(preferences, state, jsonString);
+            // The companion's app class loader does not expose Xposed API classes.
+            // Use the actual framework preference file selected by LSPosed instead.
+            try {
+                java.lang.reflect.Field fileField = preferences.getClass().getDeclaredField("mFile");
+                fileField.setAccessible(true);
+                File preferencesFile = (File) fileField.get(preferences);
+                SharedProfileLocation.use(preferencesFile.getParentFile());
+                AtomicProfileStateWriter.write(new File(context.getCacheDir(), "smd_export_location.txt"),
+                    preferencesFile.getAbsolutePath(), false);
+            } catch (Throwable unavailable) {
+                android.util.Log.w("SpoofMyDevice", "Shared preference file location unavailable", unavailable);
+            }
         } catch (Throwable ignored) {
         }
 

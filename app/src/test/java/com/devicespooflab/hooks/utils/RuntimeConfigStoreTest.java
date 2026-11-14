@@ -71,7 +71,7 @@ public class RuntimeConfigStoreTest {
     }
 
     @Test
-    public void startupIdentityIsReadableWhileVirtualFilesAreStillBeingPrepared() throws Exception {
+    public void startupIdentityIsPublishedOnlyAfterVirtualFilesAreCompletelyPrepared() throws Exception {
         RuntimeConfigStore store = new RuntimeConfigStore(new RuntimeConfigStore.Snapshot(Collections.emptyMap(), true));
         CountDownLatch preparing = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
@@ -83,11 +83,12 @@ public class RuntimeConfigStoreTest {
                 catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new IllegalStateException(error); }
             }));
             assertTrue(preparing.await(2, TimeUnit.SECONDS));
-            assertEquals("Pixel", store.current().properties.get("ro.product.model"));
-            assertTrue(store.current().hasAssignedProfile());
-            assertFalse(StartupConfigLoad.await(load));
+            assertFalse(store.current().hasAssignedProfile());
+            assertFalse(load.isDone());
             release.countDown();
             assertTrue(load.get(2, TimeUnit.SECONDS));
+            assertEquals("Pixel", store.current().properties.get("ro.product.model"));
+            assertTrue(store.current().hasAssignedProfile());
         } finally {
             release.countDown();
             worker.shutdownNow();
@@ -102,6 +103,13 @@ public class RuntimeConfigStoreTest {
         store.reload(() -> snapshot("Assigned"));
         assertFalse(store.reloadForStartup(() -> { throw new AssertionError("Not a startup snapshot"); }, next -> {}));
         assertEquals("Assigned", store.current().properties.get("ro.product.model"));
+    }
+
+    @Test public void failedInitialHardwarePreparationLeavesStartupSnapshotUnpublished() {
+        RuntimeConfigStore store = new RuntimeConfigStore(new RuntimeConfigStore.Snapshot(Collections.emptyMap(), true));
+        assertThrows(IllegalStateException.class,
+            () -> store.reloadForStartup(() -> snapshot("Assigned"), next -> { throw new IllegalStateException("Files unavailable"); }));
+        assertFalse(store.current().hasAssignedProfile());
     }
 
     private static RuntimeConfigStore.Snapshot snapshot(String model) {

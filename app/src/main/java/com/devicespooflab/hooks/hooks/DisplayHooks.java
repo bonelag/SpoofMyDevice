@@ -22,12 +22,42 @@ public class DisplayHooks {
     private static final String TAG = "DeviceSpoofLab-Display";
 
     public static void hook(XC_LoadPackage.LoadPackageParam lpparam) {
+        hookPhysicalDisplayReports(lpparam);
         if (!ConfigManager.shouldApplyScreenMetrics()) {
             return;
         }
         hookResourcesMetrics(lpparam);
         hookDisplayMetrics(lpparam);
         hookWindowMetrics(lpparam);
+    }
+
+    private static void hookPhysicalDisplayReports(XC_LoadPackage.LoadPackageParam lpparam) {
+        for (String name : new String[]{"getPhysicalWidth", "getPhysicalHeight"}) {
+            try {
+                XposedHelpers.findAndHookMethod("android.view.Display$Mode", lpparam.classLoader, name,
+                    new XC_MethodHook() {
+                        @Override protected void afterHookedMethod(MethodHookParam param) {
+                            boolean width = name.equals("getPhysicalWidth");
+                            if (ConfigManager.hasAssignedProfile() && ConfigManager.isSpoofEnabled(
+                                width ? ConfigManager.FIELD_SCREEN_WIDTH : ConfigManager.FIELD_SCREEN_HEIGHT)) {
+                                param.setResult(width ? ConfigManager.getScreenWidth() : ConfigManager.getScreenHeight());
+                            }
+                        }
+                    });
+            } catch (Throwable ignored) { }
+        }
+        if (ConfigManager.shouldApplyScreenMetrics()) return;
+        try {
+            XposedHelpers.findAndHookMethod("android.view.Display", lpparam.classLoader, "getRealSize", Point.class,
+                new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam param) {
+                        if (!ConfigManager.hasAssignedProfile()) return;
+                        Point size = (Point) param.args[0];
+                        if (ConfigManager.isSpoofEnabled(ConfigManager.FIELD_SCREEN_WIDTH)) size.x = ConfigManager.getScreenWidth();
+                        if (ConfigManager.isSpoofEnabled(ConfigManager.FIELD_SCREEN_HEIGHT)) size.y = ConfigManager.getScreenHeight();
+                    }
+                });
+        } catch (Throwable ignored) { }
     }
 
     private static void hookResourcesMetrics(XC_LoadPackage.LoadPackageParam lpparam) {

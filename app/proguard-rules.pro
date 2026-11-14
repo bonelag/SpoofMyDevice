@@ -2,7 +2,9 @@
 # By default, the flags in this file are appended to flags specified
 # in /sdk/tools/proguard/proguard-android.txt
 
-# Keep Xposed entry point
+# Keep the bootstrap boundary and reflected runtime entry
+-keep class com.devicespooflab.hooks.ModuleEntry { *; }
+-keep class com.devicespooflab.hooks.ModuleEntry$* { *; }
 -keep class com.devicespooflab.hooks.MainHook { *; }
 
 # Keep all hook classes

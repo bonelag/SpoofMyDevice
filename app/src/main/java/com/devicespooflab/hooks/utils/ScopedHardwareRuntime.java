@@ -8,7 +8,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** The configuration worker prepares virtual files; hook callbacks only read this view. */
+/** Complete local startup and subsequent worker reloads prepare views; identity readers only read them. */
 public final class ScopedHardwareRuntime {
     private static volatile View view = new View(Collections.emptyMap(), Collections.emptyMap(), "", "");
 
@@ -33,19 +33,23 @@ public final class ScopedHardwareRuntime {
     private ScopedHardwareRuntime() { }
     public static View current() { return view; }
 
-    /** Must run on a worker, before publishing the associated configuration snapshot. */
+    /** Local preparation before publishing the associated configuration snapshot; no configuration IPC. */
     public static void prepare(Context context, RuntimeConfigStore.Snapshot snapshot) {
+        prepare(context, snapshot, context == null ? null : context.getCacheDir());
+    }
+
+    private static void prepare(Context context, RuntimeConfigStore.Snapshot snapshot, File cacheRoot) {
         HardwareIdentity identity = snapshot.hardware;
         if (!snapshot.hasAssignedProfile()) {
             view = new View(Collections.emptyMap(), Collections.emptyMap(), "unassigned", "");
             NativeIdentity.publish(view.properties, view.paths);
             return;
         }
-        if (context == null) return;
+        if (context == null || cacheRoot == null) return;
         try {
             String generation = digest(IdentityFileCache.FORMAT_VERSION + "\n" + snapshot.properties);
             if (generation.equals(view.generation)) return;
-            File directory = new File(context.getCacheDir(), "smd_identity/" + generation);
+            File directory = new File(cacheRoot, "smd_identity/" + generation);
             Map<String, String> properties = new LinkedHashMap<>();
             for (Map.Entry<String, String> entry : snapshot.properties.entrySet()) {
                 String key = entry.getKey();
@@ -90,6 +94,21 @@ public final class ScopedHardwareRuntime {
             view = new View(Collections.emptyMap(), Collections.emptyMap(), "unavailable", "");
             NativeIdentity.publish(view.properties, view.paths);
             android.util.Log.w("SpoofMyDevice", "Virtual identity preparation failed", error);
+        }
+    }
+
+    /** Startup cannot continue with assigned Build values but an unavailable hardware view. */
+    public static void prepareStartup(Context context, RuntimeConfigStore.Snapshot snapshot) {
+        // The validated ContextImpl already carries ApplicationInfo. Avoid getCacheDir's
+        // optional storage-service fixup while Android is constructing the application.
+        File cacheRoot = new File(context.getApplicationInfo().dataDir, "cache");
+        prepare(context, snapshot, cacheRoot);
+        if (!snapshot.hasAssignedProfile()) return;
+        try {
+            String expected = digest(IdentityFileCache.FORMAT_VERSION + "\n" + snapshot.properties);
+            if (!expected.equals(view.generation)) throw new IllegalStateException("Complete startup hardware view unavailable");
+        } catch (Exception error) {
+            throw new IllegalStateException("Unable to prepare complete startup identity", error);
         }
     }
 

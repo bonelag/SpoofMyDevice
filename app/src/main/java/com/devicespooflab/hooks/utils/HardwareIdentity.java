@@ -164,6 +164,11 @@ public final class HardwareIdentity {
     public String propertyOverride(String key) {
         if (!active || key == null || HookSafetyPolicy.isRuntimeStateProperty(key)) return null;
         String lower = key.toLowerCase(Locale.ROOT);
+        if (lower.equals("ro.hardware.fingerprint") || lower.equals("ro.boot.fpsensor")
+            || lower.equals("ro.boot.fp") || lower.equals("vendor.fingerprint.hwid")
+            || lower.equals("persist.vendor.fingerprint.vendor")) {
+            return enabled("hardware_components") ? token(component("fingerprint", "fingerprint")) : null;
+        }
         if (lower.contains("marketname") || lower.contains("market.name") || lower.contains("market_name")
             || lower.contains("marketing_name") || lower.equals("ro.product.nickname")
             || lower.equals("ro.config.devicename") || lower.equals("persist.sys.devicename")
@@ -245,7 +250,9 @@ public final class HardwareIdentity {
             "ro.mediatek.version.branch", "ro.mediatek.version.release", "ro.vendor.mediatek.version.branch",
             "ro.vendor.mediatek.version.release", "ro.vendor.mtk_config_max_dram_size", "ro.boot.ddr_size",
             "ro.vendor.ddr_size", "ro.boot.hardware.ddr", "ro.vendor.ram.type", "ro.vendor.ddr.type",
-            "ro.hardware.egl", "ro.hardware.vulkan", "ro.boot.hardware.vulkan"};
+            "ro.hardware.egl", "ro.hardware.vulkan", "ro.boot.hardware.vulkan",
+            "ro.hardware.fingerprint", "ro.boot.fpsensor", "ro.boot.fp", "vendor.fingerprint.hwid",
+            "persist.vendor.fingerprint.vendor"};
         for (String key : names) addAlias(aliases, key);
         for (String partition : new String[]{"system", "system_ext", "vendor", "vendor_dlkm", "odm", "product", "bootimage", "system_dlkm"}) {
             for (String field : new String[]{"brand", "manufacturer", "model", "name", "device", "board"}) {
@@ -368,6 +375,8 @@ public final class HardwareIdentity {
                 }
             }
             files.put("/sys/class/regulator/regulator.0/name", component("pmic", "PMIC") + "\n");
+            files.put("/sys/class/fingerprint/fingerprint/name", token(component("fingerprint", "fingerprint")) + "\n");
+            files.put("/sys/devices/platform/fingerprint/fingerprint_chip_info", token(component("fingerprint", "fingerprint")) + "\n");
             for (String base : new String[]{"/proc/device-tree/", "/sys/firmware/devicetree/base/"}) {
                 files.put(base + "model", marketingName() + "\0");
                 files.put(base + "compatible", token(value("ro.product.manufacturer", "android")) + ","

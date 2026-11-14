@@ -7,6 +7,7 @@ import de.robv.android.xposed.XposedBridge;
 /** Native hooks are loaded only inside the eligible, boot-ready application process. */
 public final class NativeIdentity {
     private static volatile boolean loaded;
+    public static boolean isAvailable() { return loaded; }
     private static volatile boolean attempted;
     private NativeIdentity() { }
 
@@ -21,7 +22,11 @@ public final class NativeIdentity {
             int error = ShadowHook.init(new ShadowHook.ConfigBuilder().setMode(ShadowHook.Mode.SHARED).build());
             if (error != 0) throw new IllegalStateException("ShadowHook init: " + error);
             System.loadLibrary("smdidentity");
-            loaded = nativeInstall();
+            boolean installed = nativeInstall();
+            // A physical-SDK lease can predate native loading. Inherit its bypass before
+            // exposing the backend to a concurrent configuration publication.
+            if (installed) nativeBypassRuntimeVersion(RuntimeSdkScope.active());
+            loaded = installed;
             ScopedHardwareRuntime.View view = ScopedHardwareRuntime.current();
             publish(view.properties, view.paths);
             XposedBridge.log("SpoofMyDevice: Native identity hooks " + (loaded ? "ready" : "unavailable"));
@@ -30,8 +35,9 @@ public final class NativeIdentity {
         }
     }
 
-    public static void publish(Map<String, String> properties, Map<String, String> paths) {
+    public static synchronized void publish(Map<String, String> properties, Map<String, String> paths) {
         if (!loaded) return;
+        // Serialize with install(): its initial view must not overwrite a newer worker view.
         nativePublish(properties.keySet().toArray(new String[0]), properties.values().toArray(new String[0]),
             paths.keySet().toArray(new String[0]), paths.values().toArray(new String[0]));
     }
