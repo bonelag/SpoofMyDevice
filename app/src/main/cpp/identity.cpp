@@ -148,7 +148,7 @@ const std::string *get(const State &snapshot, std::string_view key) {
 bool sensitive_driver_key(std::string_view key) noexcept {
     return key == "ro.hardware.egl" || key == "ro.hardware.vulkan" || key == "ro.boot.hardware.vulkan" || key == "ro.hardware.gralloc"
         || key == "ro.hardware.power" || key == "ro.board.platform" || key == "ro.hardware"
-        || begins(key, "ro.product.cpu.abi") || begins(key, "ro.mediatek.")
+        || begins(key, "ro.product.cpu.abi") || begins(key, "ro.gfx.driver.") || begins(key, "ro.mediatek.")
         || begins(key, "ro.vendor.mediatek.") || begins(key, "ro.vendor.mtk_") || begins(key, "ro.mtk.");
 }
 bool application_caller(const State &, void *address) {
@@ -177,7 +177,8 @@ const std::string *property(const State &snapshot, std::string_view key) {
     const auto *soc_vendor = get(snapshot, "identity.soc.manufacturer");
     if (soc_active != nullptr && *soc_active == "true" && soc_vendor != nullptr
         && !contains_icase(*soc_vendor, "mediatek") && !contains_icase(*soc_vendor, "mtk")
-        && (begins(key, "ro.mediatek.") || begins(key, "ro.vendor.mediatek.") || begins(key, "ro.vendor.mtk_") || begins(key, "ro.mtk."))) {
+        && (begins(key, "ro.mediatek.") || begins(key, "ro.vendor.mediatek.") || begins(key, "ro.vendor.mtk_")
+            || begins(key, "ro.mtk.") || begins(key, "ro.gfx.driver."))) {
         static const std::string empty;
         return &empty;
     }
@@ -213,11 +214,28 @@ const std::string *property(const State &snapshot, std::string_view key) {
             return get(snapshot, std::string_view(buffer, root.size() + suffix.size()));
         }
     }
+    if (begins(key, "ro.product.") && ends(key, "_for_attestation")) {
+        constexpr std::string_view prefix = "ro.product.";
+        constexpr std::string_view suffix = "_for_attestation";
+        std::string_view field = key.substr(prefix.size(), key.size() - prefix.size() - suffix.size());
+        if (field == "brand" || field == "manufacturer" || field == "model" || field == "name" || field == "device") {
+            if (!enabled(snapshot, field == "name" ? std::string_view("product") : field)) return nullptr;
+            char buffer[48];
+            std::memcpy(buffer, prefix.data(), prefix.size());
+            std::memcpy(buffer + prefix.size(), field.data(), field.size());
+            return get(snapshot, std::string_view(buffer, prefix.size() + field.size()));
+        }
+    }
+    if (key == "ro.build.representative.fingerprint" || key == "persist.sys.lastfingerprint") {
+        return enabled(snapshot, "fingerprint") ? get(snapshot, "ro.build.fingerprint") : nullptr;
+    }
     if (begins(key, "ro.vendor.soc.model")) return enabled(snapshot, "soc_model") ? get(snapshot, "ro.soc.model") : nullptr;
     if (key == "ro.vendor.soc.manufacturer") return enabled(snapshot, "soc_manufacturer") ? get(snapshot, "ro.soc.manufacturer") : nullptr;
     const auto *brand = get(snapshot, "ro.product.brand");
     if (brand != nullptr && !contains_icase(*brand, "vivo") && !contains_icase(*brand, "iqoo")
         && (begins(key, "ro.vivo.") || begins(key, "ro.vendor.vivo.") || begins(key, "persist.vivo.")
+            || begins(key, "ro.vgc.") || key == "ro.boot.oem_name" || key == "ro.build.oem.projects"
+            || key == "ro.build.netaccess.version" || key == "ro.build.software.version" || key == "ro.preload.cust.version"
             || begins(key, "vendor.gsm.project.") || ends(key, ".bbk"))) {
         static const std::string empty;
         return &empty;

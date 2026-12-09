@@ -49,7 +49,9 @@ public class SystemPropertiesHooks {
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
                         String key = (String) param.args[0];
                         if (IdentityPropertyPolicy.sensitive(key)
-                            && IdentityPropertyPolicy.preservePlatformCaller(key, Thread.currentThread().getStackTrace())) return;
+                            && IdentityPropertyPolicy.preservePlatformCaller(
+                                key, Thread.currentThread().getStackTrace(),
+                                param.method == null ? null : param.method.getName())) return;
                         if (ConfigManager.shouldBypassVersionSpoof(packageName) && isVersionProperty(key)) {
                             return;
                         }
@@ -73,7 +75,9 @@ public class SystemPropertiesHooks {
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
                         String key = (String) param.args[0];
                         if (IdentityPropertyPolicy.sensitive(key)
-                            && IdentityPropertyPolicy.preservePlatformCaller(key, Thread.currentThread().getStackTrace())) return;
+                            && IdentityPropertyPolicy.preservePlatformCaller(
+                                key, Thread.currentThread().getStackTrace(),
+                                param.method == null ? null : param.method.getName())) return;
                         if (ConfigManager.shouldBypassVersionSpoof(packageName) && isVersionProperty(key)) {
                             return;
                         }
@@ -97,7 +101,9 @@ public class SystemPropertiesHooks {
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
                         String key = (String) param.args[0];
                         if (IdentityPropertyPolicy.sensitive(key)
-                            && IdentityPropertyPolicy.preservePlatformCaller(key, Thread.currentThread().getStackTrace())) return;
+                            && IdentityPropertyPolicy.preservePlatformCaller(
+                                key, Thread.currentThread().getStackTrace(),
+                                param.method == null ? null : param.method.getName())) return;
                         if (ConfigManager.shouldBypassVersionSpoof(packageName) && isVersionProperty(key)) {
                             return;
                         }
@@ -126,7 +132,9 @@ public class SystemPropertiesHooks {
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
                         String key = (String) param.args[0];
                         if (IdentityPropertyPolicy.sensitive(key)
-                            && IdentityPropertyPolicy.preservePlatformCaller(key, Thread.currentThread().getStackTrace())) return;
+                            && IdentityPropertyPolicy.preservePlatformCaller(
+                                key, Thread.currentThread().getStackTrace(),
+                                param.method == null ? null : param.method.getName())) return;
                         if (ConfigManager.shouldBypassVersionSpoof(packageName) && isVersionProperty(key)) {
                             return;
                         }
@@ -153,7 +161,9 @@ public class SystemPropertiesHooks {
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
                         String key = (String) param.args[0];
                         if (IdentityPropertyPolicy.sensitive(key)
-                            && IdentityPropertyPolicy.preservePlatformCaller(key, Thread.currentThread().getStackTrace())) return;
+                            && IdentityPropertyPolicy.preservePlatformCaller(
+                                key, Thread.currentThread().getStackTrace(),
+                                param.method == null ? null : param.method.getName())) return;
                         if (ConfigManager.shouldBypassVersionSpoof(packageName) && isVersionProperty(key)) {
                             return;
                         }

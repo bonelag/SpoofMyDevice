@@ -51,6 +51,8 @@ class SpoofAppState(val activity: AppCompatActivity) {
         private set
     var loading by mutableStateOf(false)
         private set
+    var initError by mutableStateOf<String?>(null)
+        private set
     var presets by mutableStateOf<List<DevicePreset>>(emptyList())
         private set
     var loadedConfig by mutableStateOf<ConfigFileManager.LoadedConfig?>(null)
@@ -111,6 +113,8 @@ class SpoofAppState(val activity: AppCompatActivity) {
             return
         }
         loading = true
+        initError = null
+        var ready = false
         try {
             val result = withContext(Dispatchers.IO) {
                 val localizedContext = localizedContext()
@@ -135,11 +139,19 @@ class SpoofAppState(val activity: AppCompatActivity) {
             activeProfileId = result.second.profiles.first().id
             editor.reset(result.third)
             initialized = true
-            refreshRemotePresets(false)
-        } catch (exception: Exception) {
-            message = exception.message
+            ready = true
+        } catch (error: Throwable) {
+            val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+            initError = detail
+            message = detail
         } finally {
             loading = false
+        }
+        if (ready) {
+            try {
+                refreshRemotePresets(false)
+            } catch (_: Throwable) {
+            }
         }
     }
 

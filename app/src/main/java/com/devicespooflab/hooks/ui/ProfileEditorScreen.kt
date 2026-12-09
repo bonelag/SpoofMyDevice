@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -64,6 +66,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.devicespooflab.hooks.R
 import com.devicespooflab.hooks.data.DevicePreset
@@ -282,7 +285,9 @@ fun ProfileEditorForm(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(scaffoldPadding),
+            .padding(scaffoldPadding)
+            .consumeWindowInsets(scaffoldPadding)
+            .imePadding(),
     ) {
         // Sticky Header: Profile Name & Preset Selector
         Card(
@@ -290,18 +295,19 @@ fun ProfileEditorForm(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
             ),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(18.dp),
         ) {
             Column(
-                modifier = Modifier.padding(10.dp),
+                modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 OutlinedTextField(
                     value = profileName,
                     onValueChange = onProfileNameChange,
                     modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
                     label = { Text(stringResource(R.string.app_profile_name)) },
                     singleLine = true,
                 )
@@ -424,6 +430,7 @@ fun ProfileEditorForm(
                                         editor.customMode = true
                                     },
                                     modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Casino,
@@ -431,7 +438,12 @@ fun ProfileEditorForm(
                                         modifier = Modifier.size(ButtonDefaults.IconSize),
                                     )
                                     Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                                    Text(stringResource(R.string.settings_generate_all))
+                                    Text(
+                                        text = stringResource(R.string.settings_generate_all),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                                 FilledTonalButton(
                                     onClick = {
@@ -439,6 +451,7 @@ fun ProfileEditorForm(
                                         editor.customMode = true
                                     },
                                     modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.DeleteSweep,
@@ -446,7 +459,12 @@ fun ProfileEditorForm(
                                         modifier = Modifier.size(ButtonDefaults.IconSize),
                                     )
                                     Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                                    Text(stringResource(R.string.settings_clear_all))
+                                    Text(
+                                        text = stringResource(R.string.settings_clear_all),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }
@@ -479,6 +497,8 @@ private fun PresetSelector(
             value = selectedLabel,
             onValueChange = {},
             readOnly = true,
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
             label = { Text(stringResource(R.string.settings_hint_preset)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
             modifier = Modifier
@@ -557,11 +577,13 @@ private fun ProfileEditorField(
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (field.toggleable) Checkbox(
-            checked = spoofEnabled,
-            onCheckedChange = { editor.enabledFields[field.fieldId] = it },
-        )
-        Spacer(Modifier.width(8.dp))
+        if (field.toggleable) {
+            Checkbox(
+                checked = spoofEnabled,
+                onCheckedChange = { editor.enabledFields[field.fieldId] = it },
+            )
+            Spacer(Modifier.width(4.dp))
+        }
         OutlinedTextField(
             value = editor.values[field.fieldId].orEmpty(),
             onValueChange = {
@@ -570,6 +592,7 @@ private fun ProfileEditorField(
             },
             label = { Text(stringResource(field.labelRes)) },
             enabled = spoofEnabled,
+            shape = RoundedCornerShape(14.dp),
             minLines = if (field.multiline) 2 else 1,
             maxLines = if (field.fieldId == ConfigManager.FIELD_HARDWARE_PROPERTIES) Int.MAX_VALUE else if (field.multiline) 5 else 1,
             keyboardOptions = KeyboardOptions(
@@ -597,7 +620,7 @@ private fun AdvancedEditorField(
             checked = spoofEnabled,
             onCheckedChange = { editor.enabledFields[field.fieldId] = it },
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(4.dp))
         OutlinedTextField(
             value = editor.advancedValues[field.fieldId].orEmpty(),
             onValueChange = {
@@ -606,6 +629,8 @@ private fun AdvancedEditorField(
             },
             label = { Text(stringResource(field.labelRes)) },
             enabled = spoofEnabled,
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
             keyboardOptions = KeyboardOptions(
                 keyboardType = if (field.numeric) KeyboardType.Number else KeyboardType.Text,
             ),

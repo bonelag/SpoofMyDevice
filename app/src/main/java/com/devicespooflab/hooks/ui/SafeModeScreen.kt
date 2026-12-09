@@ -2,10 +2,11 @@ package com.devicespooflab.hooks.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,8 +14,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
@@ -27,11 +31,10 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -46,6 +49,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
@@ -99,7 +103,7 @@ fun SafeModeScreen(
             appState.loadInstalledApps().sortedWith(
                 compareBy<SafeAppEntry> { !selectedAtEntry.contains(it.packageName) }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.label },
-            )
+            ),
         )
         loading = false
     }
@@ -109,6 +113,7 @@ fun SafeModeScreen(
         modifier = Modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text(stringResource(R.string.settings_safe_mode_title)) },
@@ -181,105 +186,123 @@ fun SafeModeScreen(
                         appState.installedApps.sortedWith(
                             compareBy<SafeAppEntry> { !selectedAtEntry.contains(it.packageName) }
                                 .thenBy(String.CASE_INSENSITIVE_ORDER) { it.label },
-                        )
+                        ),
                     )
                     isRefreshing = false
                 }
             },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues),
+                .padding(top = paddingValues.calculateTopPadding()),
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    horizontal = MdSpacing.sm,
-                    vertical = MdSpacing.sm,
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    top = 8.dp,
+                    end = 16.dp,
+                    bottom = paddingValues.calculateBottomPadding() + 24.dp,
                 ),
             ) {
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = MdSpacing.sm, vertical = MdSpacing.xs),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.safe_mode_apps_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = stringResource(R.string.safe_mode_selected_count, selected.size),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            if (visibleApps.isEmpty()) {
-                item { Text(stringResource(R.string.safe_mode_empty), modifier = Modifier.padding(MdSpacing.sm)) }
-            } else {
-                itemsIndexed(visibleApps, key = { _, app -> app.packageName }) { index, app ->
-                    val checked = selected.contains(app.packageName)
-                    SegmentedListItem(
-                        onClick = { toggle(app.packageName) },
-                        shapes = ListItemDefaults.segmentedShapes(index, visibleApps.size),
-                        modifier = if (index < visibleApps.lastIndex) {
-                            Modifier.padding(bottom = ListItemDefaults.SegmentedGap)
-                        } else {
-                            Modifier
-                        },
-                        leadingContent = {
-                            Image(
-                                bitmap = app.icon.asImageBitmap(),
-                                contentDescription = null,
-                                modifier = Modifier.size(44.dp),
-                            )
-                        },
-                        supportingContent = {
-                            Column {
-                                Text(
-                                    text = app.packageName,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = if (app.versionName.isBlank()) {
-                                        stringResource(R.string.safe_mode_version_unknown)
-                                    } else {
-                                        stringResource(R.string.safe_mode_version_format, app.versionName)
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                        },
-                        trailingContent = {
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = { toggle(app.packageName) },
-                            )
-                        },
-                        colors = ListItemDefaults.segmentedColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            leadingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            trailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = app.label,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            text = stringResource(R.string.safe_mode_apps_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = stringResource(R.string.safe_mode_selected_count, selected.size),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-            }
-            item { Spacer(Modifier.height(MdSpacing.lg)) }
+                if (visibleApps.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 36.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.safe_mode_empty),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    itemsIndexed(visibleApps, key = { _, app -> app.packageName }) { index, app ->
+                        val checked = selected.contains(app.packageName)
+                        val versionText = if (app.versionName.isBlank()) {
+                            stringResource(R.string.safe_mode_version_unknown)
+                        } else {
+                            stringResource(R.string.safe_mode_version_format, app.versionName)
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (index < visibleApps.lastIndex) Modifier.padding(bottom = ConnectedItemGap) else Modifier),
+                            shape = connectedCardShape(index, visibleApps.size),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { toggle(app.packageName) }
+                                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Image(
+                                    bitmap = app.icon.asImageBitmap(),
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(12.dp)),
+                                )
+                                Spacer(Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = app.label,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = app.packageName,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = versionText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { toggle(app.packageName) },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -293,7 +316,11 @@ fun SafeModeScreen(
                     Text(stringResource(R.string.safe_mode_explanation))
                     Spacer(Modifier.height(MdSpacing.sm))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { doNotShowAgain = !doNotShowAgain }
+                            .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Checkbox(

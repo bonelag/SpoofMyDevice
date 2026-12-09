@@ -1,17 +1,15 @@
 package com.devicespooflab.hooks.ui
 
-import android.Manifest
 import android.app.Activity
-import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,50 +21,39 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ViewList
-import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AccountBox
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,18 +61,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.devicespooflab.hooks.AppProfileAssignmentActivity
 import com.devicespooflab.hooks.ProfileEditorActivity
 import com.devicespooflab.hooks.R
-import com.devicespooflab.hooks.utils.ConfigManager
 import kotlinx.coroutines.launch
+
+private enum class MaterialAppFilter {
+    All,
+    Configured,
+    Unassigned,
+}
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -171,99 +160,165 @@ private fun AppSelectionList(
     }
 
     var searchQuery by remember { mutableStateOf("") }
-    val filteredApps = remember(apps, searchQuery) {
+    var selectedFilterName by rememberSaveable { mutableStateOf(MaterialAppFilter.All.name) }
+    val selectedFilter = MaterialAppFilter.valueOf(selectedFilterName)
+    val filteredApps = remember(apps, searchQuery, selectedFilterName) {
         val query = searchQuery.trim()
-        if (query.isEmpty()) {
-            apps
-        } else {
-            apps.filter { app ->
-                app.label.contains(query, ignoreCase = true) ||
-                    app.packageName.contains(query, ignoreCase = true)
+        apps.filter { app ->
+            val assigned = profileName(app.packageName) != null
+            val matchesFilter = when (selectedFilter) {
+                MaterialAppFilter.All -> true
+                MaterialAppFilter.Configured -> assigned
+                MaterialAppFilter.Unassigned -> !assigned
             }
+            val matchesQuery = query.isEmpty() ||
+                app.label.contains(query, ignoreCase = true) ||
+                app.packageName.contains(query, ignoreCase = true)
+            matchesFilter && matchesQuery
         }
     }
+    val filters = listOf(
+        MaterialAppFilter.All to stringResource(R.string.app_filter_all),
+        MaterialAppFilter.Configured to stringResource(R.string.app_filter_configured),
+        MaterialAppFilter.Unassigned to stringResource(R.string.app_filter_unassigned),
+    )
 
     PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = onRefresh,
         modifier = Modifier
             .fillMaxSize()
-            .padding(scaffoldPadding),
+            .padding(top = scaffoldPadding.calculateTopPadding()),
     ) {
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 20.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = 8.dp,
+                end = 16.dp,
+                bottom = scaffoldPadding.calculateBottomPadding() + 24.dp,
+            ),
         ) {
             item {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.app_profile_search)) },
+                    shape = RoundedCornerShape(16.dp),
+                    placeholder = { Text(stringResource(R.string.app_profile_search)) },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    trailingIcon = if (searchQuery.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Filled.Close, contentDescription = null)
+                            }
+                        }
+                    } else {
+                        null
+                    },
                     singleLine = true,
                 )
-                Spacer(Modifier.height(MdSpacing.sm))
+                Spacer(Modifier.height(10.dp))
+            }
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    filters.forEach { (filter, label) ->
+                        FilterChip(
+                            selected = selectedFilter == filter,
+                            onClick = { selectedFilterName = filter.name },
+                            label = {
+                                Text(
+                                    text = label,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            if (filteredApps.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 36.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.safe_mode_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
             itemsIndexed(
                 items = filteredApps,
                 key = { _, app -> app.packageName },
             ) { index, app ->
                 val assignedProfile = profileName(app.packageName)
-                SegmentedListItem(
-                    onClick = { onSelect(app) },
-                    shapes = connectedListItemShapes(index, filteredApps.size),
-                    modifier = if (index < filteredApps.lastIndex) {
-                        Modifier.padding(bottom = ListItemDefaults.SegmentedGap)
-                    } else {
-                        Modifier
-                    },
-                    leadingContent = {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (index < filteredApps.lastIndex) Modifier.padding(bottom = ConnectedItemGap) else Modifier),
+                    shape = connectedCardShape(index, filteredApps.size),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(app) }
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Image(
                             bitmap = app.icon.asImageBitmap(),
                             contentDescription = null,
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(MaterialTheme.shapes.medium),
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp)),
                         )
-                    },
-                    supportingContent = {
-                        Text(
-                            text = app.packageName,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    trailingContent = {
-                        Text(
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = app.label,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = app.packageName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        MaterialStatusPill(
                             text = assignedProfile ?: stringResource(R.string.app_profile_unassigned),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (assignedProfile == null) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            emphasized = assignedProfile != null,
+                            maxWidth = 124.dp,
                         )
-                    },
-                    colors = ListItemDefaults.segmentedColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
-                ) {
-                    Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
-            item { Spacer(Modifier.height(112.dp)) }
         }
     }
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 fun ProfileManagementScreen(
     appState: SpoofAppState,
     scaffoldPadding: PaddingValues,
@@ -283,67 +338,109 @@ fun ProfileManagementScreen(
     }
 
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(scaffoldPadding)
-            .padding(horizontal = 20.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            top = scaffoldPadding.calculateTopPadding() + 4.dp,
+            end = 16.dp,
+            bottom = scaffoldPadding.calculateBottomPadding() + 24.dp,
+        ),
     ) {
         item { SectionTitle(stringResource(R.string.profile_management_list_title)) }
         itemsIndexed(
             items = profiles,
             key = { _, profile -> profile.id },
         ) { index, profile ->
-            SegmentedListItem(
-                onClick = {
-                    editorLauncher.launch(ProfileEditorActivity.createEditIntent(context, profile.id))
-                },
-                shapes = connectedListItemShapes(index, profiles.size),
-                modifier = if (index < profiles.lastIndex) {
-                    Modifier.padding(bottom = ListItemDefaults.SegmentedGap)
-                } else {
-                    Modifier
-                },
-                leadingContent = {
-                    Icon(Icons.Outlined.AccountBox, contentDescription = null)
-                },
-                supportingContent = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            val isDefault = appState.defaultProfileId() == profile.id
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (index < profiles.lastIndex) Modifier.padding(bottom = ConnectedItemGap) else Modifier),
+                shape = connectedCardShape(index, profiles.size),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            editorLauncher.launch(ProfileEditorActivity.createEditIntent(context, profile.id))
+                        }
+                        .padding(start = 16.dp, top = 14.dp, end = 8.dp, bottom = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (isDefault) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.secondaryContainer,
+                            ),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(stringResource(R.string.app_profile_assignment_count, appState.profileAssignmentCount(profile.id)))
-                        if (appState.defaultProfileId() == profile.id) {
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.tertiaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                            ) {
-                                Text(
+                        Icon(
+                            imageVector = Icons.Outlined.AccountBox,
+                            contentDescription = null,
+                            tint = if (isDefault) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = profile.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (isDefault) {
+                                MaterialStatusPill(
                                     text = stringResource(R.string.profile_default_badge),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    emphasized = true,
+                                    maxWidth = Dp.Unspecified,
                                 )
                             }
                         }
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = stringResource(
+                                R.string.app_profile_assignment_count,
+                                appState.profileAssignmentCount(profile.id),
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                },
-                trailingContent = {
+                    Spacer(Modifier.width(4.dp))
                     var menuExpanded by remember { mutableStateOf(false) }
                     Box {
                         IconButton(onClick = { menuExpanded = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = null)
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         DropdownMenu(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false },
                         ) {
-                            val isDefault = appState.defaultProfileId() == profile.id
                             DropdownMenuItem(
                                 text = {
                                     Text(
                                         stringResource(
-                                            if (isDefault) R.string.profile_remove_default else R.string.profile_set_default
-                                        )
+                                            if (isDefault) R.string.profile_remove_default else R.string.profile_set_default,
+                                        ),
                                     )
                                 },
                                 onClick = {
@@ -351,10 +448,19 @@ fun ProfileManagementScreen(
                                     scope.launch {
                                         appState.setDefaultProfile(if (isDefault) null else profile.id)
                                     }
-                                }
+                                },
                             )
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.profile_delete), color = MaterialTheme.colorScheme.error) },
+                                text = {
+                                    Text(
+                                        text = stringResource(R.string.profile_delete),
+                                        color = if (profiles.size > 1) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                        },
+                                    )
+                                },
                                 onClick = {
                                     menuExpanded = false
                                     profileIdPendingDeletion = profile.id
@@ -363,14 +469,7 @@ fun ProfileManagementScreen(
                             )
                         }
                     }
-                },
-                colors = ListItemDefaults.segmentedColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-            ) {
-                Text(profile.name)
+                }
             }
         }
         item {
@@ -378,14 +477,15 @@ fun ProfileManagementScreen(
                 onClick = { editorLauncher.launch(ProfileEditorActivity.createCreateIntent(context)) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = MdSpacing.sm),
+                    .padding(top = 14.dp)
+                    .height(50.dp),
+                shape = RoundedCornerShape(16.dp),
             ) {
                 Icon(Icons.Outlined.Add, contentDescription = null)
                 Spacer(Modifier.width(MdSpacing.xs))
                 Text(stringResource(R.string.app_profile_create))
             }
         }
-        item { Spacer(Modifier.height(112.dp)) }
     }
 
     val profilePendingDeletion = profiles.firstOrNull { it.id == profileIdPendingDeletion }
@@ -424,4 +524,3 @@ fun ProfileManagementScreen(
         )
     }
 }
-

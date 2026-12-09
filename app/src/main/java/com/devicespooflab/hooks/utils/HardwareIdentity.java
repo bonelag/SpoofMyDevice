@@ -249,6 +249,17 @@ public final class HardwareIdentity {
             String field = suffix.equals("name") ? "product" : suffix;
             return enabled(field) ? values.get("ro.product." + suffix) : null;
         }
+        if (lower.startsWith("ro.product.") && lower.endsWith("_for_attestation")) {
+            String suffix = lower.substring("ro.product.".length(), lower.length() - "_for_attestation".length());
+            if (suffix.equals("brand") || suffix.equals("manufacturer") || suffix.equals("model")
+                || suffix.equals("name") || suffix.equals("device")) {
+                String field = suffix.equals("name") ? "product" : suffix;
+                return enabled(field) ? values.get("ro.product." + suffix) : null;
+            }
+        }
+        if (lower.equals("ro.build.representative.fingerprint") || lower.equals("persist.sys.lastfingerprint")) {
+            return enabled("fingerprint") ? values.get("ro.build.fingerprint") : null;
+        }
         if (lower.equals("ro.product.model.bbk") || lower.endsWith(".modelname")) {
             return enabled("model") ? marketingName() : null;
         }
@@ -287,11 +298,15 @@ public final class HardwareIdentity {
         if (lower.equals("ro.vendor.ram.type") || lower.equals("ro.vendor.ddr.type")) return enabled("ram") ? ramType() : null;
         if (enabled("soc_model") && nonMediatekSoc
             && (lower.startsWith("ro.mediatek.") || lower.startsWith("ro.vendor.mediatek.")
-                || lower.startsWith("ro.vendor.mtk_") || lower.startsWith("ro.mtk."))) return "";
+                || lower.startsWith("ro.vendor.mtk_") || lower.startsWith("ro.mtk.")
+                || lower.startsWith("ro.gfx.driver."))) return "";
         String explicit = values.get(key);
         if (explicit != null) return explicit;
         if (nonVivoBrand && (lower.startsWith("ro.vivo.")
             || lower.startsWith("ro.vendor.vivo.") || lower.startsWith("persist.vivo.")
+            || lower.startsWith("ro.vgc.") || lower.equals("ro.boot.oem_name")
+            || lower.equals("ro.build.oem.projects") || lower.equals("ro.build.netaccess.version")
+            || lower.equals("ro.build.software.version") || lower.equals("ro.preload.cust.version")
             || lower.startsWith("vendor.gsm.project.") || lower.endsWith(".bbk"))) return "";
         return null;
     }
@@ -320,9 +335,12 @@ public final class HardwareIdentity {
             "ro.vendor.ddr_size", "ro.boot.hardware.ddr", "ro.vendor.ram.type", "ro.vendor.ddr.type",
             "ro.hardware.egl", "ro.hardware.vulkan", "ro.boot.hardware.vulkan",
             "ro.hardware.fingerprint", "ro.boot.fpsensor", "ro.boot.fp", "vendor.fingerprint.hwid",
-            "persist.vendor.fingerprint.vendor"};
+            "persist.vendor.fingerprint.vendor", "ro.gfx.driver.0", "ro.build.representative.fingerprint",
+            "persist.sys.lastfingerprint", "ro.product.brand_for_attestation",
+            "ro.product.manufacturer_for_attestation", "ro.product.model_for_attestation",
+            "ro.product.name_for_attestation", "ro.product.device_for_attestation"};
         for (String key : names) addAlias(aliases, key);
-        for (String partition : new String[]{"system", "system_ext", "vendor", "vendor_dlkm", "odm", "product", "bootimage", "system_dlkm"}) {
+        for (String partition : new String[]{"system", "system_ext", "vendor", "vendor_dlkm", "odm", "odm_dlkm", "product", "bootimage", "system_dlkm"}) {
             for (String field : new String[]{"brand", "manufacturer", "model", "name", "device", "board"}) {
                 addAlias(aliases, "ro.product." + partition + "." + field);
             }
@@ -451,6 +469,15 @@ public final class HardwareIdentity {
                     + token(value("ro.product.device", "device")) + "\0");
                 files.put(base + "soc/compatible", token(value("ro.soc.model", "arm")) + "\0");
             }
+            List<String[]> thermalZones = buildThermalZones();
+            for (int index = 0; index < thermalZones.size(); index++) {
+                String[] zone = thermalZones.get(index);
+                for (String base : new String[]{"/sys/class/thermal/", "/sys/devices/virtual/thermal/"}) {
+                    String prefix = base + "thermal_zone" + index + "/";
+                    files.put(prefix + "type", zone[0] + "\n");
+                    files.put(prefix + "temp", zone[1] + "\n");
+                }
+            }
         }
         if (enabled("ram")) {
             files.put("/proc/ddr_rod", ramType() + "\n");
@@ -488,8 +515,68 @@ public final class HardwareIdentity {
             for (String base : new String[]{"/proc/device-tree", "/sys/firmware/devicetree/base"}) {
                 result.put(base, Collections.unmodifiableList(Arrays.asList("model", "compatible", "soc", "memory", "cpus", "chosen")));
             }
+            List<String[]> thermalZones = buildThermalZones();
+            List<String> thermalNames = new ArrayList<>(thermalZones.size());
+            for (int index = 0; index < thermalZones.size(); index++) {
+                thermalNames.add("thermal_zone" + index);
+            }
+            List<String> immutableThermalNames = Collections.unmodifiableList(thermalNames);
+            result.put("/sys/class/thermal", immutableThermalNames);
+            result.put("/sys/devices/virtual/thermal", immutableThermalNames);
         }
         return result;
+    }
+
+    private List<String[]> buildThermalZones() {
+        String socVendor = value("ro.soc.manufacturer", "").toLowerCase(Locale.ROOT);
+        String socModel = value("ro.soc.model", "").toLowerCase(Locale.ROOT);
+        List<String[]> zones = new ArrayList<>();
+        zones.add(new String[]{"battery", "33200"});
+        if (socVendor.contains("qualcomm") || socModel.contains("snapdragon") || socModel.contains("sm8") || socModel.contains("sm7")) {
+            int cpuZones = Math.min(cores, 8);
+            for (int cpu = 0; cpu < cpuZones; cpu++) {
+                zones.add(new String[]{"cpu-" + cluster(cpu) + "-" + cpu, String.valueOf(38400 + (cpu % 4) * 400)});
+            }
+            zones.add(new String[]{"gpuss-0", "39200"});
+            zones.add(new String[]{"gpuss-1", "38900"});
+            zones.add(new String[]{"socd", "40100"});
+            zones.add(new String[]{"pm8550-tz", "36400"});
+            zones.add(new String[]{"xo-therm", "34200"});
+            zones.add(new String[]{"quiet-therm", "33800"});
+            zones.add(new String[]{"skin-msm-therm", "34600"});
+        } else if (socVendor.contains("google") || socModel.contains("tensor")) {
+            zones.add(new String[]{"LITTLE", "37800"});
+            zones.add(new String[]{"MID", "39100"});
+            zones.add(new String[]{"BIG", "40400"});
+            zones.add(new String[]{"G3D", "38800"});
+            zones.add(new String[]{"TPU", "37200"});
+            zones.add(new String[]{"pmic-therm", "35600"});
+            zones.add(new String[]{"quiet-therm", "33900"});
+            zones.add(new String[]{"skin-therm", "34400"});
+        } else if (socVendor.contains("samsung") || socModel.contains("exynos")) {
+            zones.add(new String[]{"LITTLE", "37600"});
+            zones.add(new String[]{"MID", "38900"});
+            zones.add(new String[]{"BIG", "40200"});
+            zones.add(new String[]{"G3D", "38700"});
+            zones.add(new String[]{"ISP", "36900"});
+            zones.add(new String[]{"pmic-therm", "35400"});
+            zones.add(new String[]{"skin-therm", "34300"});
+        } else if (!nonMediatekSoc) {
+            zones.add(new String[]{"soc_max", "40200"});
+            zones.add(new String[]{"cpu-0", "38600"});
+            zones.add(new String[]{"cpu-1", "39400"});
+            zones.add(new String[]{"gpu0", "38900"});
+            zones.add(new String[]{"soc-therm", "39100"});
+            zones.add(new String[]{"pmic-therm", "35800"});
+        } else {
+            zones.add(new String[]{"cpu-0", "38200"});
+            zones.add(new String[]{"cpu-1", "39400"});
+            zones.add(new String[]{"gpu-0", "38700"});
+            zones.add(new String[]{"soc-therm", "39500"});
+            zones.add(new String[]{"pmic-therm", "35500"});
+            zones.add(new String[]{"skin-therm", "34200"});
+        }
+        return zones;
     }
 
     public String cpuInfo() {

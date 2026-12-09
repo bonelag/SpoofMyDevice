@@ -28,6 +28,8 @@ import de.robv.android.xposed.XposedBridge;
 public class ConfigManager {
 
     public static final String ACTION_CONFIG_CHANGED = "com.spoofmydevice.action.CONFIG_CHANGED";
+    public static final String ACTION_RESTART_APP = "com.spoofmydevice.action.RESTART_APP";
+    public static final String EXTRA_TARGET_PACKAGE = "package_name";
     public static final String KEY_APPLY_SCREEN_METRICS = "device.apply_screen_metrics";
     public static final String KEY_SPOOF_IMEI = "device.imei";
     public static final String KEY_SPOOF_MEID = "device.meid";
@@ -137,9 +139,15 @@ public class ConfigManager {
         });
     }
 
-    /** Local-only startup preparation: no preferences XML load, provider, or partial publication. */
+    /** Local-only startup preparation: no provider IPC or partial publication. */
     public static boolean loadStartupCache(Context context, java.util.function.Consumer<RuntimeConfigStore.Snapshot> prepare) {
-        return STORE.reloadForStartup(() -> runtimeCompatible(readFromDirectFiles(targetPackageName, true, true)), prepare);
+        boolean allowDefault = !isSystemPackage(targetPackageName);
+        return STORE.reloadForStartup(() -> {
+            RuntimeConfigStore.Snapshot direct = readFromDirectFiles(targetPackageName, allowDefault, true);
+            if (direct != null) return runtimeCompatible(direct);
+            RuntimeConfigStore.Snapshot fromXsp = readFromXSharedPrefs(targetPackageName, allowDefault);
+            return runtimeCompatible(fromXsp);
+        }, prepare);
     }
 
     private static RuntimeConfigStore.Snapshot runtimeCompatible(RuntimeConfigStore.Snapshot next) {
@@ -238,7 +246,9 @@ public class ConfigManager {
     }
 
     private static RuntimeConfigStore.Snapshot readFromDirectFiles(String packageName, boolean allowDefault, boolean startup) {
-        File sharedDirectory = startup ? SharedProfileLocation.directoryForStartup() : SharedProfileLocation.directory();
+        File sharedDirectory = startup
+            ? SharedProfileLocation.directoryForStartup(XSharedPreferences.class)
+            : SharedProfileLocation.directory(XSharedPreferences.class);
         String sharedPath = sharedDirectory == null ? "" : new File(sharedDirectory, "app_profiles.json").getAbsolutePath();
         String[] paths = new String[]{
             sharedPath,
@@ -596,7 +606,8 @@ public class ConfigManager {
         HardwareIdentity identity = config.hardware;
         if (identity.enabled("soc_model") && identity.isNonMediatekSoc()
             && (key.startsWith("ro.mediatek.") || key.startsWith("ro.vendor.mediatek.")
-                || key.startsWith("ro.vendor.mtk_") || key.startsWith("ro.mtk."))) return true;
+                || key.startsWith("ro.vendor.mtk_") || key.startsWith("ro.mtk.")
+                || key.startsWith("ro.gfx.driver."))) return true;
 
         if (identity.isNonVivoBrand()) {
             if (key.equals("vendor.gsm.project.baseband")
@@ -616,6 +627,12 @@ public class ConfigManager {
                 || key.equals("ro.vendor.soc.model.part_name")
                 || key.startsWith("persist.vivo.")
                 || key.startsWith("ro.vivo.")
+                || key.startsWith("ro.vgc.")
+                || key.equals("ro.boot.oem_name")
+                || key.equals("ro.build.oem.projects")
+                || key.equals("ro.build.netaccess.version")
+                || key.equals("ro.build.software.version")
+                || key.equals("ro.preload.cust.version")
                 || key.equals("vendor.gpu.model")
                 || key.startsWith("ro.vendor.gpu.")
                 || key.startsWith("vendor.gpu.")) {

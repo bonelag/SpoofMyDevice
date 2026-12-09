@@ -54,11 +54,10 @@ public final class ModuleEntry implements IXposedHookLoadPackage {
             String completed = readOriginalProperty(getter, "sys.boot_completed");
             String animation = readOriginalProperty(getter, "init.svc.bootanim");
             String devComplete = readOriginalProperty(getter, "dev.bootcomplete");
-            String animExit = readOriginalProperty(getter, "service.bootanim.exit");
             String shutdown = readOriginalProperty(getter, "sys.shutdown.requested");
             String powerCtl = readOriginalProperty(getter, "sys.powerctl");
             String surfaceFlinger = readOriginalProperty(getter, "init.svc.surfaceflinger");
-            return HookSafetyPolicy.isBootReady(completed, animation, devComplete, animExit,
+            return HookSafetyPolicy.isBootReady(completed, animation, devComplete, "",
                 shutdown, powerCtl, surfaceFlinger);
         } catch (Throwable ignored) {
             return false;

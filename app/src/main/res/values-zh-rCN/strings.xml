@@ -278,4 +278,6 @@
     <string name="settings_field_hardware_properties">硬件属性（JSON）</string>
     <string name="preset_search_hint">搜索预设</string>
     <string name="preset_search_empty">没有匹配的预设。</string>
+    <string name="app_profile_launch">强制停止并打开应用</string>
+    <string name="app_profile_launch_failed">无法打开此应用。</string>
 </resources>

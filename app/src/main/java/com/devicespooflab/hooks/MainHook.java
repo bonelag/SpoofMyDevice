@@ -291,16 +291,30 @@ public final class MainHook {
         BroadcastReceiver receiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context receiverContext, Intent intent) {
-                if (intent == null || !ConfigManager.ACTION_CONFIG_CHANGED.equals(intent.getAction())) {
+                if (intent == null) {
                     return;
                 }
-                // Return to Android immediately; do not start the provider while handling a broadcast.
-                session.requestReload();
+                String action = intent.getAction();
+                if (ConfigManager.ACTION_CONFIG_CHANGED.equals(action)) {
+                    // Return to Android immediately; do not start the provider while handling a broadcast.
+                    session.requestReload();
+                } else if (ConfigManager.ACTION_RESTART_APP.equals(action)) {
+                    String requestedPackage = intent.getStringExtra(ConfigManager.EXTRA_TARGET_PACKAGE);
+                    if (!MODULE_PACKAGE.equals(lpparam.packageName)
+                        && lpparam.packageName.equals(requestedPackage)
+                        && isEligibleApplication(lpparam)
+                        && isBootReady()) {
+                        XposedBridge.log(TAG + ": Restart requested for " + lpparam.packageName + "; exiting process");
+                        android.os.Process.killProcess(android.os.Process.myPid());
+                        System.exit(0);
+                    }
+                }
             }
         };
 
         try {
             IntentFilter filter = new IntentFilter(ConfigManager.ACTION_CONFIG_CHANGED);
+            filter.addAction(ConfigManager.ACTION_RESTART_APP);
             if (REAL_SDK_INT >= 33) {
                 context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
             } else {

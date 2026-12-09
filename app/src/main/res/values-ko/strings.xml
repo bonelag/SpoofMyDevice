@@ -274,4 +274,6 @@
     <string name="settings_field_hardware_properties">하드웨어 속성 (JSON)</string>
     <string name="preset_search_hint">프리셋 검색</string>
     <string name="preset_search_empty">일치하는 프리셋이 없습니다.</string>
+    <string name="app_profile_launch">강제 종료 후 앱 열기</string>
+    <string name="app_profile_launch_failed">이 앱을 열 수 없습니다.</string>
 </resources>

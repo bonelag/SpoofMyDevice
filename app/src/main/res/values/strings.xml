@@ -279,4 +279,6 @@
     <string name="settings_field_hardware_properties">Hardware properties (JSON)</string>
     <string name="preset_search_hint">Search presets</string>
     <string name="preset_search_empty">No matching presets.</string>
+    <string name="app_profile_launch">Force stop and open app</string>
+    <string name="app_profile_launch_failed">Unable to open this app.</string>
 </resources>

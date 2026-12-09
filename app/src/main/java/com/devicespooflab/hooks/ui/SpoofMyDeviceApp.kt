@@ -2,6 +2,7 @@ package com.devicespooflab.hooks.ui
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,7 +21,9 @@ import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,17 +52,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.pm.PackageInfoCompat
 import com.devicespooflab.hooks.R
 import com.devicespooflab.hooks.data.AppSettingsStore
-import androidx.core.content.pm.PackageInfoCompat
+import kotlinx.coroutines.launch
 
 internal enum class AppDestination(
     val labelRes: Int,
@@ -89,6 +95,7 @@ fun SpoofMyDeviceApp(appState: SpoofAppState) {
         return
     }
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     var destinationName by rememberSaveable { mutableStateOf(AppDestination.Home.name) }
     val destination = AppDestination.valueOf(destinationName)
     val message = appState.message
@@ -119,20 +126,22 @@ fun SpoofMyDeviceApp(appState: SpoofAppState) {
                     LargeFlexibleTopAppBar(
                         title = {
                             Text(
-                                stringResource(
+                                text = stringResource(
                                     if (destination == AppDestination.Home) {
                                         R.string.home_title
                                     } else {
                                         destination.labelRes
                                     },
                                 ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         },
                         subtitle = if (destination == AppDestination.Settings) {
                             {
                                 Text(
                                     "${packageInfo.versionName.orEmpty()} " +
-                                        "(${PackageInfoCompat.getLongVersionCode(packageInfo)})"
+                                        "(${PackageInfoCompat.getLongVersionCode(packageInfo)})",
                                 )
                             }
                         } else {
@@ -186,7 +195,14 @@ fun SpoofMyDeviceApp(appState: SpoofAppState) {
                                             contentDescription = null,
                                         )
                                     },
-                                    label = { Text(stringResource(item.labelRes)) },
+                                    label = {
+                                        Text(
+                                            text = stringResource(item.labelRes),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
                                 )
                             }
                         }
@@ -196,12 +212,51 @@ fun SpoofMyDeviceApp(appState: SpoofAppState) {
                 containerColor = MaterialTheme.colorScheme.surface,
             ) { contentPadding ->
                 Box(modifier = Modifier.fillMaxSize()) {
-                    if (appState.initialized) {
-                        when (destination) {
-                            AppDestination.Home -> HomeScreen(appState, contentPadding)
-                            AppDestination.Apps -> AppProfilesScreen(appState, contentPadding)
-                            AppDestination.Profiles -> ProfileManagementScreen(appState, contentPadding)
-                            AppDestination.Settings -> AppSettingsScreen(appState, contentPadding)
+                    when {
+                        appState.initialized -> {
+                            when (destination) {
+                                AppDestination.Home -> HomeScreen(appState, contentPadding)
+                                AppDestination.Apps -> AppProfilesScreen(appState, contentPadding)
+                                AppDestination.Profiles -> ProfileManagementScreen(appState, contentPadding)
+                                AppDestination.Settings -> AppSettingsScreen(appState, contentPadding)
+                            }
+                        }
+                        appState.initError != null -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(contentPadding)
+                                    .padding(horizontal = 24.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = appState.initError.orEmpty(),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Spacer(Modifier.height(16.dp))
+                                    Button(onClick = { scope.launch { appState.initialize() } }) {
+                                        Text(stringResource(android.R.string.ok))
+                                    }
+                                }
+                            }
+                        }
+                        else -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(contentPadding),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    CircularProgressIndicator()
+                                    Spacer(Modifier.height(12.dp))
+                                    Text(
+                                        text = stringResource(R.string.app_profile_loading_profiles),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -264,7 +319,14 @@ private fun CollapsedNavigationRail(
                         contentDescription = null,
                     )
                 },
-                label = { Text(stringResource(item.labelRes)) },
+                label = {
+                    Text(
+                        text = stringResource(item.labelRes),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
             )
         }
     }
@@ -298,7 +360,13 @@ private fun ExpandedNavigationDrawer(
                         contentDescription = null,
                     )
                 },
-                label = { Text(stringResource(item.labelRes)) },
+                label = {
+                    Text(
+                        text = stringResource(item.labelRes),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 modifier = Modifier.padding(horizontal = 12.dp),
             )
         }

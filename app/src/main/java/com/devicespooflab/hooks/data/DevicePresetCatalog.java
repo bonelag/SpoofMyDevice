@@ -39,10 +39,7 @@ public class DevicePresetCatalog {
 
     public List<DevicePreset> load(Context context) {
         List<DevicePreset> cachedPresets = loadFromCache(context);
-        if (!cachedPresets.isEmpty()) {
-            return withCurrentDevicePreset(context, cachedPresets);
-        }
-        return withCurrentDevicePreset(context, refreshRemote(context, AppSettingsStore.getPresetSourceUrl(context)));
+        return withCurrentDevicePreset(context, cachedPresets);
     }
 
     public List<DevicePreset> refreshRemote(Context context, String sourceUrl) {

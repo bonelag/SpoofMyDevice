@@ -274,4 +274,6 @@
     <string name="settings_field_hardware_properties">ハードウェア属性 (JSON)</string>
     <string name="preset_search_hint">プリセットを検索</string>
     <string name="preset_search_empty">一致するプリセットがありません。</string>
+    <string name="app_profile_launch">強制停止してアプリを開く</string>
+    <string name="app_profile_launch_failed">このアプリを開けません。</string>
 </resources>

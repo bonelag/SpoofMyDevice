@@ -6,7 +6,11 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +37,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.outlined.AccountBox
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Block
@@ -308,7 +313,12 @@ fun MiuixEditorForm(
                     ) {
                         Icon(Icons.Filled.Casino, null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.settings_generate_all))
+                        Text(
+                            text = stringResource(R.string.settings_generate_all),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     Button(
                         onClick = {
@@ -318,7 +328,12 @@ fun MiuixEditorForm(
                     ) {
                         Icon(Icons.Outlined.DeleteSweep, null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.settings_clear_all))
+                        Text(
+                            text = stringResource(R.string.settings_clear_all),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -343,7 +358,12 @@ private fun MiuixPresetSelector(
     val keyboard = LocalSoftwareKeyboardController.current
     val selectedLabel = appState.presets.firstOrNull { it.id == editor.selectedPresetId }?.displayName.orEmpty()
 
-    MiuixCard(modifier = Modifier.fillMaxWidth()) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MiuixTheme.colorScheme.surfaceContainerHigh),
+    ) {
         MiuixListRow(
             title = stringResource(R.string.settings_hint_preset),
             summary = selectedLabel,
@@ -585,6 +605,7 @@ fun MiuixSafeModeScreen(
                                 hideSystemApps = it
                                 showOptions = false
                             },
+                            showDivider = false,
                         )
                     }
                 },
@@ -710,7 +731,8 @@ fun MiuixSafeModeScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .clickable { doNotShowAgain = !doNotShowAgain }
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Checkbox(
@@ -852,7 +874,7 @@ fun MiuixAppInfoScreen(activity: RealInfoActivity) {
     val overviewRows = listOf(
         stringResource(R.string.app_info_description_title) to stringResource(R.string.xposed_description),
         stringResource(R.string.app_info_package_title) to activity.packageName,
-        versionText to stringResource(R.string.app_name),
+        stringResource(R.string.app_name) to versionText,
     )
 
     Scaffold(
@@ -893,7 +915,9 @@ fun MiuixAppInfoScreen(activity: RealInfoActivity) {
                         Image(
                             bitmap = appIcon,
                             contentDescription = null,
-                            modifier = Modifier.size(64.dp),
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(16.dp)),
                         )
                         Column {
                             Text(
@@ -970,6 +994,8 @@ fun MiuixAppProfileAssignmentScreen(
     profiles: List<AppProfileStore.Profile>,
     assignedProfileId: String?,
     defaultProfileName: String?,
+    launching: Boolean = false,
+    onForceStopAndLaunch: () -> Unit = {},
     onProfileSelected: (String?) -> Unit,
     onCreateProfile: () -> Unit,
     onBack: () -> Unit,
@@ -993,10 +1019,12 @@ fun MiuixAppProfileAssignmentScreen(
                         Image(
                             bitmap = icon.asImageBitmap(),
                             contentDescription = null,
-                            modifier = Modifier.size(44.dp),
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp)),
                         )
                         Spacer(Modifier.width(14.dp))
-                        Column {
+                        Column(Modifier.weight(1f)) {
                             Text(
                                 text = label,
                                 style = MiuixTheme.textStyles.main,
@@ -1008,7 +1036,29 @@ fun MiuixAppProfileAssignmentScreen(
                                 text = packageName,
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(MiuixTheme.colorScheme.primaryContainer)
+                                .clickable(enabled = !launching, onClick = onForceStopAndLaunch),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (launching) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = stringResource(R.string.app_profile_launch),
+                                    tint = MiuixTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -1073,14 +1123,27 @@ fun MiuixAppProfileAssignmentScreen(
                             modifier = Modifier.size(24.dp),
                         )
                         Spacer(Modifier.width(16.dp))
-                        Text(
-                            text = profile.name,
-                            style = MiuixTheme.textStyles.main,
-                            color = MiuixTheme.colorScheme.onSurfaceContainer,
+                        Row(
                             modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = profile.name,
+                                style = MiuixTheme.textStyles.main,
+                                color = MiuixTheme.colorScheme.onSurfaceContainer,
+                                modifier = Modifier.weight(1f, fill = false),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (defaultProfileName != null && profile.name == defaultProfileName) {
+                                MiuixPill(
+                                    text = stringResource(R.string.profile_default_badge),
+                                    emphasized = true,
+                                    maxWidth = Dp.Unspecified,
+                                )
+                            }
+                        }
                         Spacer(Modifier.width(8.dp))
                         RadioButton(selected = profile.id == assignedProfileId, onClick = null)
                     }

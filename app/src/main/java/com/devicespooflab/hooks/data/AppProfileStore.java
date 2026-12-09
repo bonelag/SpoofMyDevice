@@ -40,60 +40,63 @@ public final class AppProfileStore {
         List<DevicePreset> presets,
         String defaultProfileName
     ) throws Exception {
-        File storeFile = getStoreFile(context);
-        if (storeFile.exists()) {
-            return load(context);
-        }
-
-        Map<String, String> globalProperties = new LinkedHashMap<>();
-        String profileContent;
-        File legacyConfigFile = configFileManager.getConfigFile(context);
-        if (legacyConfigFile.exists()) {
-            String legacyContent = readFile(legacyConfigFile);
-            ConfigFileManager.LoadedConfig legacyConfig = configFileManager.loadContent(
-                legacyConfigFile,
-                legacyContent,
-                presets
-            );
-            Map<String, String> profileProperties = legacyConfig.getExtraProperties();
-            moveGlobalProperty(profileProperties, globalProperties, ConfigManager.KEY_APPLY_SCREEN_METRICS);
-            moveGlobalProperty(profileProperties, globalProperties, ConfigManager.KEY_SAFE_MODE_PACKAGES);
-            profileContent = configFileManager.render(
-                legacyConfig.getProfile(),
-                profileProperties,
-                legacyConfig.getSelectedPresetId(),
-                legacyConfig.isCustomMode()
-            );
-        } else {
-            if (presets.isEmpty()) {
-                throw new IllegalStateException("No presets available.");
+        synchronized (STATE_IO_LOCK) {
+            File storeFile = getStoreFile(context);
+            if (storeFile.exists()) {
+                return loadLocked(context);
             }
-            DevicePreset preset = presets.get(0);
-            profileContent = configFileManager.render(
-                preset.getProfile(),
-                new LinkedHashMap<String, String>(),
-                preset.getId(),
-                false
-            );
-        }
 
-        Profile defaultProfile = new Profile(
-            UUID.randomUUID().toString(),
-            defaultProfileName,
-            profileContent
-        );
-        List<Profile> profiles = new ArrayList<>();
-        profiles.add(defaultProfile);
-        State state = new State(
-            profiles,
-            new LinkedHashMap<String, String>(),
-            globalProperties
-        );
-        save(context, state);
-        if (legacyConfigFile.exists() && !legacyConfigFile.delete()) {
-            throw new IllegalStateException("Failed to remove the migrated legacy config.");
+            Map<String, String> globalProperties = new LinkedHashMap<>();
+            String profileContent;
+            File legacyConfigFile = configFileManager.getConfigFile(context);
+            if (legacyConfigFile.exists()) {
+                String legacyContent = readFile(legacyConfigFile);
+                ConfigFileManager.LoadedConfig legacyConfig = configFileManager.loadContent(
+                    legacyConfigFile,
+                    legacyContent,
+                    presets
+                );
+                Map<String, String> profileProperties = legacyConfig.getExtraProperties();
+                moveGlobalProperty(profileProperties, globalProperties, ConfigManager.KEY_APPLY_SCREEN_METRICS);
+                moveGlobalProperty(profileProperties, globalProperties, ConfigManager.KEY_SAFE_MODE_PACKAGES);
+                profileContent = configFileManager.render(
+                    legacyConfig.getProfile(),
+                    profileProperties,
+                    legacyConfig.getSelectedPresetId(),
+                    legacyConfig.isCustomMode()
+                );
+            } else {
+                if (presets.isEmpty()) {
+                    throw new IllegalStateException("No presets available.");
+                }
+                DevicePreset preset = presets.get(0);
+                profileContent = configFileManager.render(
+                    preset.getProfile(),
+                    new LinkedHashMap<String, String>(),
+                    preset.getId(),
+                    false
+                );
+            }
+
+            Profile defaultProfile = new Profile(
+                UUID.randomUUID().toString(),
+                defaultProfileName,
+                profileContent
+            );
+            List<Profile> profiles = new ArrayList<>();
+            profiles.add(defaultProfile);
+            State state = new State(
+                profiles,
+                new LinkedHashMap<String, String>(),
+                globalProperties
+            );
+            // Never fail first-run initialization when LSPosed/root shared mirrors are not yet active.
+            saveLocked(context, state, false);
+            if (legacyConfigFile.exists() && !legacyConfigFile.delete()) {
+                android.util.Log.w("SpoofMyDevice", "Failed to remove migrated legacy config");
+            }
+            return state;
         }
-        return state;
     }
 
     public State load(Context context) throws Exception {
@@ -104,8 +107,8 @@ public final class AppProfileStore {
         String content = readFile(getStoreFile(context));
         State state = parse(content);
         try {
-            exportToSharedPreferences(context, state, content);
-            exportToSharedTmp(context, content);
+            boolean lsposedShared = exportToSharedPreferences(context, state, content);
+            exportToSharedTmp(context, content, lsposedShared, false);
         } catch (Throwable error) {
             android.util.Log.w("SpoofMyDevice", "Shared profile export failed during load", error);
         }
@@ -113,10 +116,10 @@ public final class AppProfileStore {
     }
 
     public void save(Context context, State state) throws Exception {
-        synchronized (STATE_IO_LOCK) { saveLocked(context, state); }
+        synchronized (STATE_IO_LOCK) { saveLocked(context, state, true); }
     }
 
-    private void saveLocked(Context context, State state) throws Exception {
+    private void saveLocked(Context context, State state, boolean requireSharedPublication) throws Exception {
         if (state.getProfiles().isEmpty()) {
             throw new IllegalArgumentException("At least one profile is required.");
         }
@@ -140,41 +143,65 @@ public final class AppProfileStore {
         String jsonString = root.toString(2);
         AtomicProfileStateWriter.write(storeFile, jsonString, false);
 
-        exportToSharedPreferences(context, state, jsonString);
-        exportToSharedTmp(context, jsonString);
+        boolean lsposedShared = exportToSharedPreferences(context, state, jsonString);
+        exportToSharedTmp(context, jsonString, lsposedShared, requireSharedPublication);
 
-        context.sendBroadcast(new Intent(ConfigManager.ACTION_CONFIG_CHANGED));
+        try {
+            context.sendBroadcast(new Intent(ConfigManager.ACTION_CONFIG_CHANGED));
+        } catch (Throwable ignored) {
+        }
     }
 
-    private void exportToSharedTmp(Context context, String jsonString) throws Exception {
+    private void exportToSharedTmp(
+        Context context,
+        String jsonString,
+        boolean lsposedShared,
+        boolean requireSharedPublication
+    ) throws Exception {
         if (jsonString == null || jsonString.isEmpty()) {
             return;
         }
-        File sharedDirectory = SharedProfileLocation.directory();
-        if (sharedDirectory != null) {
-            try {
-                AtomicProfileStateWriter.write(new File(sharedDirectory, FILE_NAME), jsonString, true);
-            } catch (Exception unavailable) {
-                android.util.Log.w("SpoofMyDevice", "LSPosed shared state publication unavailable", unavailable);
+        boolean publishedToLsposed = false;
+        if (lsposedShared) {
+            File sharedDirectory = SharedProfileLocation.directory();
+            if (sharedDirectory != null) {
+                try {
+                    File sharedFile = new File(sharedDirectory, FILE_NAME);
+                    AtomicProfileStateWriter.write(sharedFile, jsonString, true);
+                    String verified = readFile(sharedFile);
+                    if (jsonString.equals(verified)) {
+                        publishedToLsposed = true;
+                    }
+                } catch (Exception unavailable) {
+                    android.util.Log.w("SpoofMyDevice", "LSPosed shared state publication unavailable", unavailable);
+                }
             }
         }
         File targetFile = new File("/data/local/tmp/spoofmydevice", FILE_NAME);
-        SharedProfileStatePublisher.publish(targetFile, jsonString, context.getCacheDir(),
-            (target, content) -> AtomicProfileStateWriter.write(target, content, true),
-            (source, target) -> {
-                File rootStage = new File(target.getParentFile(), source.getName() + ".new");
-                String script = "mkdir -p " + quotePath(target.getParent())
-                    + " && cat " + quotePath(source.getAbsolutePath()) + " > " + quotePath(rootStage.getAbsolutePath())
-                    + " && cmp -s " + quotePath(source.getAbsolutePath()) + " " + quotePath(getStoreFile(context).getAbsolutePath())
-                    + " && chmod 666 " + quotePath(rootStage.getAbsolutePath())
-                    + " && mv -f " + quotePath(rootStage.getAbsolutePath()) + " " + quotePath(target.getAbsolutePath());
-                Process export = Runtime.getRuntime().exec(new String[]{"su", "-c", script});
-                if (!export.waitFor(3, TimeUnit.SECONDS)) {
-                    export.destroy();
-                    throw new java.io.IOException("Root profile export timed out");
-                }
-                if (export.exitValue() != 0) throw new java.io.IOException("Root profile export failed; shared state was not updated");
-            });
+        try {
+            SharedProfileStatePublisher.publish(targetFile, jsonString, context.getCacheDir(),
+                (target, content) -> AtomicProfileStateWriter.write(target, content, true),
+                (source, target) -> {
+                    File rootStage = new File(target.getParentFile(), source.getName() + ".new");
+                    String script = "mkdir -p " + quotePath(target.getParent())
+                        + " && cat " + quotePath(source.getAbsolutePath()) + " > " + quotePath(rootStage.getAbsolutePath())
+                        + " && cmp -s " + quotePath(source.getAbsolutePath()) + " " + quotePath(getStoreFile(context).getAbsolutePath())
+                        + " && chmod 666 " + quotePath(rootStage.getAbsolutePath())
+                        + " && mv -f " + quotePath(rootStage.getAbsolutePath()) + " " + quotePath(target.getAbsolutePath());
+                    Process export = Runtime.getRuntime().exec(new String[]{"su", "-c", script});
+                    if (!export.waitFor(3, TimeUnit.SECONDS)) {
+                        export.destroy();
+                        throw new java.io.IOException("Root profile export timed out");
+                    }
+                    if (export.exitValue() != 0) throw new java.io.IOException("Root profile export failed; shared state was not updated");
+                });
+        } catch (Exception mirrorFailure) {
+            // Only fail save when LSPosed is active and neither shared destination could be written.
+            if (requireSharedPublication && lsposedShared && !publishedToLsposed) {
+                throw mirrorFailure;
+            }
+            android.util.Log.w("SpoofMyDevice", "Legacy shared mirror update skipped: " + mirrorFailure.getMessage());
+        }
     }
 
     private static String quotePath(String path) { return "'" + path.replace("'", "'\\''") + "'"; }
@@ -197,30 +224,37 @@ public final class AppProfileStore {
         return content.toString();
     }
 
-    private void exportToSharedPreferences(Context context, State state, String jsonString) {
+    private boolean exportToSharedPreferences(Context context, State state, String jsonString) {
         if (context == null || state == null) {
-            return;
+            return false;
         }
+        boolean lsposedShared = false;
         try {
             SharedPreferences preferences;
             try {
                 // LSPosed redirects this supported mode to a module-owned shared directory.
                 preferences = context.getSharedPreferences("app_profiles", Context.MODE_WORLD_READABLE);
+                lsposedShared = true;
             } catch (SecurityException inactiveModule) {
+                SharedProfileLocation.use(null);
                 preferences = context.getSharedPreferences("app_profiles", Context.MODE_PRIVATE);
             }
             exportToSinglePreferences(preferences, state, jsonString);
             // The companion's app class loader does not expose Xposed API classes.
             // Use the actual framework preference file selected by LSPosed instead.
-            try {
-                java.lang.reflect.Field fileField = preferences.getClass().getDeclaredField("mFile");
-                fileField.setAccessible(true);
-                File preferencesFile = (File) fileField.get(preferences);
-                SharedProfileLocation.use(preferencesFile.getParentFile());
-                AtomicProfileStateWriter.write(new File(context.getCacheDir(), "smd_export_location.txt"),
-                    preferencesFile.getAbsolutePath(), false);
-            } catch (Throwable unavailable) {
-                android.util.Log.w("SpoofMyDevice", "Shared preference file location unavailable", unavailable);
+            if (lsposedShared) {
+                try {
+                    java.lang.reflect.Field fileField = preferences.getClass().getDeclaredField("mFile");
+                    fileField.setAccessible(true);
+                    File preferencesFile = (File) fileField.get(preferences);
+                    if (preferencesFile != null && preferencesFile.getParentFile() != null) {
+                        SharedProfileLocation.use(preferencesFile.getParentFile());
+                        AtomicProfileStateWriter.write(new File(context.getCacheDir(), "smd_export_location.txt"),
+                            preferencesFile.getAbsolutePath(), false);
+                    }
+                } catch (Throwable unavailable) {
+                    android.util.Log.w("SpoofMyDevice", "Shared preference file location unavailable", unavailable);
+                }
             }
         } catch (Throwable ignored) {
         }
@@ -261,6 +295,7 @@ public final class AppProfileStore {
             }
         } catch (Throwable ignored) {
         }
+        return lsposedShared;
     }
 
     private void exportToSinglePreferences(SharedPreferences sp, State state, String jsonString) {

@@ -1,11 +1,18 @@
 package com.devicespooflab.hooks.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Apps
@@ -46,6 +53,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 fun MiuixApp(appState: SpoofAppState) {
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     var destinationName by rememberSaveable { mutableStateOf(AppDestination.Home.name) }
     val destination = AppDestination.valueOf(destinationName)
     val message = appState.message
@@ -102,6 +110,7 @@ fun MiuixApp(appState: SpoofAppState) {
                                         appState.toggleSystemAppsInAppSettings()
                                         appsMenuExpanded = false
                                     },
+                                    showDivider = false,
                                 )
                             }
                         }
@@ -132,12 +141,51 @@ fun MiuixApp(appState: SpoofAppState) {
             snackbarHost = { SnackbarHost(snackbarHostState) },
         ) { contentPadding ->
             Box(Modifier.fillMaxSize()) {
-                if (appState.initialized) {
-                    when (destination) {
-                        AppDestination.Home -> MiuixHomeScreen(appState, contentPadding)
-                        AppDestination.Apps -> MiuixAppProfilesScreen(appState, contentPadding)
-                        AppDestination.Profiles -> MiuixProfileManagementScreen(appState, contentPadding)
-                        AppDestination.Settings -> MiuixAppSettingsScreen(appState, contentPadding)
+                when {
+                    appState.initialized -> {
+                        when (destination) {
+                            AppDestination.Home -> MiuixHomeScreen(appState, contentPadding)
+                            AppDestination.Apps -> MiuixAppProfilesScreen(appState, contentPadding)
+                            AppDestination.Profiles -> MiuixProfileManagementScreen(appState, contentPadding)
+                            AppDestination.Settings -> MiuixAppSettingsScreen(appState, contentPadding)
+                        }
+                    }
+                    appState.initError != null -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(contentPadding)
+                                .padding(horizontal = 24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = appState.initError.orEmpty(),
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                                Spacer(Modifier.height(16.dp))
+                                Button(onClick = { scope.launch { appState.initialize() } }) {
+                                    Text(stringResource(android.R.string.ok))
+                                }
+                            }
+                        }
+                    }
+                    else -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(contentPadding),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                CircularProgressIndicator()
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    text = stringResource(R.string.app_profile_loading_profiles),
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                        }
                     }
                 }
             }

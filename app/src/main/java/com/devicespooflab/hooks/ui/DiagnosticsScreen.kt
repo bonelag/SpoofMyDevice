@@ -2,18 +2,18 @@ package com.devicespooflab.hooks.ui
 
 import android.os.Build
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -36,6 +36,7 @@ fun DiagnosticsScreen(appState: SpoofAppState, onBack: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text(stringResource(R.string.settings_diagnostics_title)) },
@@ -101,24 +102,26 @@ fun DiagnosticsScreen(appState: SpoofAppState, onBack: () -> Unit) {
         )
 
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(horizontal = 20.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = paddingValues.calculateTopPadding() + 4.dp,
+                end = 16.dp,
+                bottom = paddingValues.calculateBottomPadding() + 24.dp,
+            ),
         ) {
             item { SectionTitle(stringResource(R.string.real_info_build_title)) }
             buildRows.forEachIndexed { index, row ->
                 item { ConnectedInfoRow(index, buildRows.size, row.first, row.second) }
             }
-            item { SectionTitle(stringResource(R.string.real_info_runtime_title), Modifier.padding(top = 22.dp)) }
+            item { SectionTitle(stringResource(R.string.real_info_runtime_title), Modifier.padding(top = 12.dp)) }
             runtimeRows.forEachIndexed { index, row ->
                 item { ConnectedInfoRow(index, runtimeRows.size, row.first, row.second) }
             }
-            item { SectionTitle(stringResource(R.string.real_info_saved_title), Modifier.padding(top = 22.dp)) }
+            item { SectionTitle(stringResource(R.string.real_info_saved_title), Modifier.padding(top = 12.dp)) }
             savedRows.forEachIndexed { index, row ->
                 item { ConnectedInfoRow(index, savedRows.size, row.first, row.second) }
             }
-            item { Spacer(Modifier.height(36.dp)) }
         }
     }
 }

@@ -51,7 +51,10 @@ public final class VendorSystemPropertiesHooks {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 String key = (String) param.args[0];
-                if (IdentityPropertyPolicy.sensitive(key) && IdentityPropertyPolicy.preservePlatformCaller(key, Thread.currentThread().getStackTrace())) return;
+                if (IdentityPropertyPolicy.sensitive(key)
+                    && IdentityPropertyPolicy.preservePlatformCaller(
+                        key, Thread.currentThread().getStackTrace(),
+                        param.method == null ? null : param.method.getName())) return;
                 if (shouldKeepRealVersion(packageName, key)) {
                     return;
                 }
@@ -77,7 +80,10 @@ public final class VendorSystemPropertiesHooks {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
                         String key = (String) param.args[0];
-                        if (IdentityPropertyPolicy.sensitive(key) && IdentityPropertyPolicy.preservePlatformCaller(key, Thread.currentThread().getStackTrace())) return;
+                        if (IdentityPropertyPolicy.sensitive(key)
+                    && IdentityPropertyPolicy.preservePlatformCaller(
+                        key, Thread.currentThread().getStackTrace(),
+                        param.method == null ? null : param.method.getName())) return;
                         if (shouldKeepRealVersion(packageName, key)) {
                             return;
                         }
@@ -103,7 +109,10 @@ public final class VendorSystemPropertiesHooks {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
                         String key = (String) param.args[0];
-                        if (IdentityPropertyPolicy.sensitive(key) && IdentityPropertyPolicy.preservePlatformCaller(key, Thread.currentThread().getStackTrace())) return;
+                        if (IdentityPropertyPolicy.sensitive(key)
+                    && IdentityPropertyPolicy.preservePlatformCaller(
+                        key, Thread.currentThread().getStackTrace(),
+                        param.method == null ? null : param.method.getName())) return;
                         if (shouldKeepRealVersion(packageName, key)) {
                             return;
                         }
@@ -129,7 +138,10 @@ public final class VendorSystemPropertiesHooks {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
                         String key = (String) param.args[0];
-                        if (IdentityPropertyPolicy.sensitive(key) && IdentityPropertyPolicy.preservePlatformCaller(key, Thread.currentThread().getStackTrace())) return;
+                        if (IdentityPropertyPolicy.sensitive(key)
+                    && IdentityPropertyPolicy.preservePlatformCaller(
+                        key, Thread.currentThread().getStackTrace(),
+                        param.method == null ? null : param.method.getName())) return;
                         if (shouldKeepRealVersion(packageName, key)) {
                             return;
                         }

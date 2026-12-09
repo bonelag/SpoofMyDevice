@@ -210,4 +210,40 @@ public class HardwareIdentityTest {
         assertEquals(fallback[0] / 2, fallback[1]);
         assertEquals(fallback[0] / 2, fallback[2]);
     }
+
+    @Test public void thermalZonesAndVendorLeakPropertiesMatchSpoofedSocAndBrand() {
+        Map<String, String> qcom = new LinkedHashMap<>();
+        qcom.put("ro.product.brand", "asus");
+        qcom.put("ro.product.manufacturer", "asus");
+        qcom.put("ro.product.model", "AI2501");
+        qcom.put("ro.product.device", "AI2501");
+        qcom.put("ro.product.name", "AI2501");
+        qcom.put("ro.soc.model", "Snapdragon 8 Elite");
+        qcom.put("ro.soc.manufacturer", "Qualcomm");
+        qcom.put("ro.build.fingerprint", "asus/AI2501/AI2501:15/AP3A.240905.015/1755566778:user/release-keys");
+        HardwareIdentity i = new HardwareIdentity(qcom, true);
+
+        java.util.List<String> zones = i.directories().get("/sys/class/thermal");
+        assertNotNull(zones);
+        assertFalse(zones.isEmpty());
+        assertEquals(zones, i.directories().get("/sys/devices/virtual/thermal"));
+        assertEquals("battery\n", i.files().get("/sys/class/thermal/thermal_zone0/type"));
+        for (String zone : zones) {
+            String type = i.files().get("/sys/class/thermal/" + zone + "/type");
+            assertNotNull(type);
+            assertFalse(type.toLowerCase(java.util.Locale.ROOT).contains("mtk"));
+            assertFalse(type.toLowerCase(java.util.Locale.ROOT).contains("pmic6363"));
+        }
+
+        assertEquals("", i.propertyOverride("ro.gfx.driver.0"));
+        assertEquals("", i.propertyOverride("ro.vgc.device.name"));
+        assertEquals("", i.propertyOverride("ro.boot.oem_name"));
+        assertEquals("AI2501", i.propertyOverride("ro.product.model_for_attestation"));
+        assertEquals(qcom.get("ro.build.fingerprint"), i.propertyOverride("ro.odm_dlkm.build.fingerprint"));
+        assertEquals(qcom.get("ro.build.fingerprint"), i.propertyOverride("ro.build.representative.fingerprint"));
+        assertEquals(qcom.get("ro.build.fingerprint"), i.propertyOverride("persist.sys.lastfingerprint"));
+
+        qcom.put("spoof.enabled.hardware_components", "false");
+        assertFalse(new HardwareIdentity(qcom, true).directories().containsKey("/sys/class/thermal"));
+    }
 }

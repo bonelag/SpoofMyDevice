@@ -2,9 +2,17 @@ package com.devicespooflab.hooks.utils;
 
 import java.io.File;
 
-/** Independent ShadowHook copies must not patch the same process linker. */
+/** Independent ShadowHook or PairIP integrity runtimes must not collide with native libc/linker hooks. */
 public final class NativeRuntimeConflictPolicy {
-    private static final String SHADOWHOOK_CLASS = "com.bytedance.shadowhook.ShadowHook";
+    private static final String[] CONFLICT_CLASSES = {
+        "com.bytedance.shadowhook.ShadowHook",
+        "com.pairip.VMRunner",
+        "com.pairip.application.Application"
+    };
+    private static final String[] CONFLICT_LIBS = {
+        "libshadowhook.so",
+        "libpairipcore.so"
+    };
 
     private NativeRuntimeConflictPolicy() { }
 
@@ -14,21 +22,25 @@ public final class NativeRuntimeConflictPolicy {
 
     public static boolean hasHostShadowHook(ClassLoader hostLoader, ClassLoader moduleLoader, String nativeLibraryDir) {
         if (nativeLibraryDir != null && !nativeLibraryDir.isEmpty()) {
-            try {
-                if (new File(nativeLibraryDir, "libshadowhook.so").isFile()) return true;
-            } catch (Throwable ignored) {
+            for (String library : CONFLICT_LIBS) {
+                try {
+                    if (new File(nativeLibraryDir, library).isFile()) return true;
+                } catch (Throwable ignored) {
+                }
             }
         }
         if (hostLoader == null || hostLoader == moduleLoader) return false;
-        try {
-            // Resolve metadata only: probing must not initialize the host's native engine.
-            Class<?> runtime = Class.forName(SHADOWHOOK_CLASS, false, hostLoader);
-            return runtime.getClassLoader() != moduleLoader;
-        } catch (ClassNotFoundException absent) {
-            return false;
-        } catch (LinkageError incompleteHostRuntime) {
-            // A host-owned runtime with unresolved dependencies is not safe to interpose on.
-            return true;
+        for (String className : CONFLICT_CLASSES) {
+            try {
+                // Resolve metadata only: probing must not initialize the host's native engine.
+                Class<?> runtime = Class.forName(className, false, hostLoader);
+                if (runtime.getClassLoader() != moduleLoader) return true;
+            } catch (ClassNotFoundException ignored) {
+            } catch (LinkageError incompleteHostRuntime) {
+                // A host-owned runtime with unresolved dependencies is not safe to interpose on.
+                return true;
+            }
         }
+        return false;
     }
 }

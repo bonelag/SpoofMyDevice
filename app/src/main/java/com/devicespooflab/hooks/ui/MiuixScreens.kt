@@ -67,6 +67,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.devicespooflab.hooks.AppProfileAssignmentActivity
 import com.devicespooflab.hooks.DiagnosticsActivity
@@ -191,7 +192,9 @@ fun MiuixListRow(
                             MiuixTheme.colorScheme.onSurfaceVariantActions
                         },
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 136.dp),
                     )
                     if (onClick != null) {
                         Spacer(Modifier.width(6.dp))
@@ -224,7 +227,11 @@ fun MiuixListRow(
 }
 
 @Composable
-private fun MiuixPill(text: String, emphasized: Boolean) {
+internal fun MiuixPill(
+    text: String,
+    emphasized: Boolean,
+    maxWidth: Dp = 132.dp,
+) {
     val background = if (emphasized) {
         MiuixTheme.colorScheme.tertiaryContainer
     } else {
@@ -235,18 +242,24 @@ private fun MiuixPill(text: String, emphasized: Boolean) {
     } else {
         MiuixTheme.colorScheme.onSurfaceContainerHigh
     }
+    val sizeModifier = if (maxWidth != Dp.Unspecified) {
+        Modifier.widthIn(max = maxWidth)
+    } else {
+        Modifier
+    }
     Box(
-        modifier = Modifier
-            .widthIn(max = 132.dp)
+        modifier = sizeModifier
             .clip(RoundedCornerShape(50))
             .background(background)
-            .padding(horizontal = 9.dp, vertical = 4.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
         Text(
             text = text,
             style = MiuixTheme.textStyles.footnote2,
+            fontWeight = if (emphasized) FontWeight.Medium else FontWeight.Normal,
             color = content,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -451,10 +464,13 @@ fun MiuixHomeScreen(appState: SpoofAppState, scaffoldPadding: PaddingValues) {
 
     LazyColumn(
         state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(scaffoldPadding)
-            .padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            top = scaffoldPadding.calculateTopPadding() + 8.dp,
+            end = 16.dp,
+            bottom = scaffoldPadding.calculateBottomPadding() + 24.dp,
+        ),
     ) {
         item {
             MiuixModuleStatusCard(
@@ -510,7 +526,7 @@ fun MiuixHomeScreen(appState: SpoofAppState, scaffoldPadding: PaddingValues) {
                 }
             }
         }
-        item { Spacer(Modifier.height(MdSpacing.xl)) }
+        item { Spacer(Modifier.height(8.dp)) }
     }
 }
 
@@ -700,12 +716,16 @@ private fun MiuixAppSelectionList(
         onRefresh = onRefresh,
         modifier = Modifier
             .fillMaxSize()
-            .padding(scaffoldPadding),
+            .padding(top = scaffoldPadding.calculateTopPadding()),
     ) {
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = 8.dp,
+                end = 16.dp,
+                bottom = scaffoldPadding.calculateBottomPadding() + 24.dp,
+            ),
         ) {
             item {
                 InputField(
@@ -724,22 +744,44 @@ private fun MiuixAppSelectionList(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     filters.forEach { (filter, label) ->
                         Button(
                             onClick = { selectedFilterName = filter.name },
+                            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                             colors = if (selectedFilter == filter) {
                                 ButtonDefaults.buttonColorsPrimary()
                             } else {
                                 ButtonDefaults.buttonColors()
                             },
                         ) {
-                            Text(label)
+                            Text(
+                                text = label,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
                 Spacer(Modifier.height(14.dp))
+            }
+            if (filteredApps.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 36.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.safe_mode_empty),
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
             }
             itemsIndexed(
                 items = filteredApps,
@@ -754,17 +796,17 @@ private fun MiuixAppSelectionList(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onSelect(app) }
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Image(
                             bitmap = app.icon.asImageBitmap(),
                             contentDescription = null,
                             modifier = Modifier
-                                .size(52.dp)
-                                .clip(RoundedCornerShape(13.dp)),
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(12.dp)),
                         )
-                        Spacer(Modifier.width(16.dp))
+                        Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 text = app.label,
@@ -774,7 +816,7 @@ private fun MiuixAppSelectionList(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Spacer(Modifier.height(3.dp))
+                            Spacer(Modifier.height(2.dp))
                             Text(
                                 text = app.packageName,
                                 style = MiuixTheme.textStyles.footnote1,
@@ -792,7 +834,6 @@ private fun MiuixAppSelectionList(
                 }
                 Spacer(Modifier.height(10.dp))
             }
-            item { Spacer(Modifier.height(96.dp)) }
         }
     }
 }
@@ -818,16 +859,20 @@ fun MiuixProfileManagementScreen(
     }
 
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(scaffoldPadding)
-            .padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            top = scaffoldPadding.calculateTopPadding() + 4.dp,
+            end = 16.dp,
+            bottom = scaffoldPadding.calculateBottomPadding() + 24.dp,
+        ),
     ) {
         item { MiuixSectionTitle(stringResource(R.string.profile_management_list_title)) }
         itemsIndexed(
             items = profiles,
             key = { _, profile -> profile.id },
         ) { _, profile ->
+            val isDefault = appState.defaultProfileId() == profile.id
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 20.dp,
@@ -838,55 +883,63 @@ fun MiuixProfileManagementScreen(
                         .clickable {
                             editorLauncher.launch(ProfileEditorActivity.createEditIntent(context, profile.id))
                         }
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                        .padding(start = 16.dp, top = 14.dp, end = 8.dp, bottom = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(13.dp))
-                            .background(MiuixTheme.colorScheme.tertiaryContainer),
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (isDefault) MiuixTheme.colorScheme.primaryContainer
+                                else MiuixTheme.colorScheme.tertiaryContainer,
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.AccountBox,
                             contentDescription = null,
-                            tint = MiuixTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.size(26.dp),
+                            tint = if (isDefault) MiuixTheme.colorScheme.onPrimaryContainer
+                                else MiuixTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.size(24.dp),
                         )
                     }
-                    Spacer(Modifier.width(16.dp))
+                    Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(
-                            text = profile.name,
-                            style = MiuixTheme.textStyles.title4,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MiuixTheme.colorScheme.onSurfaceContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(2.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = stringResource(
-                                    R.string.app_profile_assignment_count,
-                                    appState.profileAssignmentCount(profile.id),
-                                ),
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                text = profile.name,
+                                style = MiuixTheme.textStyles.title4,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MiuixTheme.colorScheme.onSurfaceContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
-                            if (appState.defaultProfileId() == profile.id) {
+                            if (isDefault) {
                                 MiuixPill(
                                     text = stringResource(R.string.profile_default_badge),
                                     emphasized = true,
+                                    maxWidth = Dp.Unspecified,
                                 )
                             }
                         }
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = stringResource(
+                                R.string.app_profile_assignment_count,
+                                appState.profileAssignmentCount(profile.id),
+                            ),
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(4.dp))
                     IconButton(onClick = { menuProfileId = profile.id }) {
                         Icon(
                             imageVector = Icons.Filled.MoreVert,
@@ -903,7 +956,7 @@ fun MiuixProfileManagementScreen(
                 onClick = { editorLauncher.launch(ProfileEditorActivity.createCreateIntent(context)) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = MdSpacing.sm),
+                    .padding(top = MdSpacing.xs),
                 colors = ButtonDefaults.buttonColorsPrimary(),
             ) {
                 Icon(Icons.Outlined.Add, null)
@@ -911,7 +964,6 @@ fun MiuixProfileManagementScreen(
                 Text(stringResource(R.string.app_profile_create))
             }
         }
-        item { Spacer(Modifier.height(96.dp)) }
     }
 
     val menuProfile = profiles.firstOrNull { it.id == menuProfileId }
@@ -1010,10 +1062,13 @@ fun MiuixAppSettingsScreen(appState: SpoofAppState, scaffoldPadding: PaddingValu
 
     LazyColumn(
         state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(scaffoldPadding)
-            .padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            top = scaffoldPadding.calculateTopPadding() + 4.dp,
+            end = 16.dp,
+            bottom = scaffoldPadding.calculateBottomPadding() + 24.dp,
+        ),
     ) {
         item { MiuixSectionTitle(stringResource(R.string.settings_appearance_title)) }
         item {
@@ -1064,7 +1119,7 @@ fun MiuixAppSettingsScreen(appState: SpoofAppState, scaffoldPadding: PaddingValu
             }
         }
 
-        item { MiuixSectionTitle(stringResource(R.string.settings_runtime_title), Modifier.padding(top = 22.dp)) }
+        item { MiuixSectionTitle(stringResource(R.string.settings_runtime_title), Modifier.padding(top = 12.dp)) }
         item {
             MiuixCard {
                 MiuixListRow(
@@ -1088,7 +1143,7 @@ fun MiuixAppSettingsScreen(appState: SpoofAppState, scaffoldPadding: PaddingValu
             }
         }
 
-        item { MiuixSectionTitle(stringResource(R.string.settings_presets_title), Modifier.padding(top = 22.dp)) }
+        item { MiuixSectionTitle(stringResource(R.string.settings_presets_title), Modifier.padding(top = 12.dp)) }
         item {
             MiuixCard {
                 MiuixListRow(
@@ -1100,7 +1155,7 @@ fun MiuixAppSettingsScreen(appState: SpoofAppState, scaffoldPadding: PaddingValu
             }
         }
 
-        item { MiuixSectionTitle(stringResource(R.string.settings_tools_title), Modifier.padding(top = 22.dp)) }
+        item { MiuixSectionTitle(stringResource(R.string.settings_tools_title), Modifier.padding(top = 12.dp)) }
         item {
             MiuixCard {
                 MiuixListRow(
@@ -1116,7 +1171,6 @@ fun MiuixAppSettingsScreen(appState: SpoofAppState, scaffoldPadding: PaddingValu
                 )
             }
         }
-        item { Spacer(Modifier.height(96.dp)) }
     }
 
     when (optionDialog) {

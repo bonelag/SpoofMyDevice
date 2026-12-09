@@ -67,4 +67,26 @@ public class NativeRuntimeConflictPolicyTest {
         Files.write(libDir.resolve("libshadowhook.so"), new byte[]{0x7f, 'E', 'L', 'F'});
         assertTrue(NativeRuntimeConflictPolicy.hasHostShadowHook(null, getClass().getClassLoader(), libDir.toString()));
     }
+
+    @Test public void pairipHostRuntimeIsDetectedWithoutInitialization() throws Exception {
+        Path libDir = temporary.newFolder("pairip-libs").toPath();
+        Files.write(libDir.resolve("libpairipcore.so"), new byte[]{0x7f, 'E', 'L', 'F'});
+        assertTrue(NativeRuntimeConflictPolicy.hasHostShadowHook(null, getClass().getClassLoader(), libDir.toString()));
+
+        Path root = temporary.newFolder("pairip-classes").toPath();
+        Path source = root.resolve("VMRunner.java");
+        Files.write(source, ("package com.pairip; public final class VMRunner {"
+            + "static { System.setProperty(\"" + INITIALIZED + "\", \"pairip\"); } }").getBytes(StandardCharsets.UTF_8));
+        Object compiler = Class.forName("javax.tools.ToolProvider").getMethod("getSystemJavaCompiler").invoke(null);
+        Object result = Class.forName("javax.tools.Tool").getMethod("run", java.io.InputStream.class,
+            java.io.OutputStream.class, java.io.OutputStream.class, String[].class).invoke(compiler,
+                null, null, null, (Object) new String[]{"-d", root.toString(), source.toString()});
+        assertEquals(0, ((Integer) result).intValue());
+
+        System.clearProperty(INITIALIZED);
+        try (URLClassLoader host = new URLClassLoader(new URL[]{root.toUri().toURL()}, null)) {
+            assertTrue(NativeRuntimeConflictPolicy.hasHostShadowHook(host, getClass().getClassLoader()));
+            assertNull(System.getProperty(INITIALIZED));
+        } finally { System.clearProperty(INITIALIZED); }
+    }
 }
