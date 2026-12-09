@@ -85,6 +85,7 @@ import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.RadioButton
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -1050,7 +1051,14 @@ fun MiuixAppProfileAssignmentScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             if (launching) {
-                                CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                                CircularProgressIndicator(
+                                    colors = ProgressIndicatorDefaults.progressIndicatorColors(
+                                        foregroundColor = MiuixTheme.colorScheme.onPrimaryContainer,
+                                        backgroundColor = MiuixTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.22f),
+                                    ),
+                                    strokeWidth = 2.5.dp,
+                                    size = 20.dp,
+                                )
                             } else {
                                 Icon(
                                     imageVector = Icons.Rounded.PlayArrow,

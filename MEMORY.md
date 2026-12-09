@@ -351,3 +351,11 @@ All paths are repository-relative. Artifacts are debug-signed with APK Signature
   - `git diff --check` clean; no debug logs or unintended files staged.
   - Gradle `:app:testDebugUnitTest :app:assembleRelease :app:lintDebug --no-daemon`: `28` suites / `131` tests (`0` failures/errors/skips), `0` lint errors (`115` warnings), all 4 native ABIs compiled cleanly.
   - Release artifact: `release/SpoofMyDevice-2.1.0-release.apk` (`19,196,976` bytes, SHA-256 `63fa804c1362821e2409af892801480d143293d6abc11e0ee0a1af01ea69c405`, 16KB `zipalign -c -P 16 4` passed, v2+v3 signed with cert `6fd52f5e...216cf`, `aapt2` verified `versionCode='15' versionName='2.1.0'`).
+
+## Centered MIUIX Launch Button Spinner Fix (2026-12-09)
+
+- Root cause: `top.yukonga.miuix.kmp.basic.CircularProgressIndicator` draws its arc using the explicit `size: Dp` parameter (default `30.dp`) rather than `Modifier.size(...)`. Passing `CircularProgressIndicator(modifier = Modifier.size(20.dp))` inside the `42.dp` launch button in `MiuixSubScreens.kt` shifted and clipped the `30.dp` spinner toward the bottom-right corner.
+- Fix:
+  - `MiuixSubScreens.kt`: passed `size = 20.dp`, `strokeWidth = 2.5.dp`, and `ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = onPrimaryContainer, backgroundColor = onPrimaryContainer.copy(alpha = 0.22f))` directly to `CircularProgressIndicator`.
+  - `AppProfileAssignmentScreen.kt`: aligned Material 3 launch spinner `strokeWidth = 2.5.dp` and added matching `trackColor`.
+- Verification: Gradle `:app:testDebugUnitTest :app:assembleRelease :app:lintDebug --no-daemon` passed (`131/131` tests, `0` lint errors); rebuilt, 16KB-aligned, signed (`v2+v3`), installed on device `10AF8601XK003S1`, and updated `v2.1.0` release assets (`release/SpoofMyDevice-2.1.0-release.apk`, `19,196,976` bytes, SHA-256 `cebbbb124ed21c4fcf604f71fc29e2185e4645ba4810ccaf19f13a38d8eaa7c4`).

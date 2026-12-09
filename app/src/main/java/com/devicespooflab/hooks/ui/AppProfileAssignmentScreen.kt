@@ -158,8 +158,9 @@ fun AppProfileAssignmentScreen(
                                 if (launching) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(20.dp),
-                                        strokeWidth = 2.dp,
+                                        strokeWidth = 2.5.dp,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.22f),
                                     )
                                 } else {
                                     Icon(
