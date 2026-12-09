@@ -4,9 +4,11 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -110,6 +112,27 @@ public class RuntimeConfigStoreTest {
         assertThrows(IllegalStateException.class,
             () -> store.reloadForStartup(() -> snapshot("Assigned"), next -> { throw new IllegalStateException("Files unavailable"); }));
         assertFalse(store.current().hasAssignedProfile());
+    }
+
+    @Test public void legacyUsLocaleUsesTheSameLanguageInRuntimeAndSystemProperties() {
+        RuntimeConfigStore.Snapshot snapshot = ProfileConfigResolver.resolveContent(
+            "ro.product.model=Test phone\npersist.sys.locale=en_US\n"
+                + "ro.product.locale=vi-VN\nro.product.locale.language=vi\nro.product.locale.region=VN");
+        assertEquals(Locale.US, snapshot.profileLocale);
+        assertEquals("en-US", snapshot.properties.get("persist.sys.locale"));
+        assertEquals("en-US", snapshot.properties.get("ro.product.locale"));
+        assertEquals("en", snapshot.properties.get("ro.product.locale.language"));
+        assertEquals("US", snapshot.properties.get("ro.product.locale.region"));
+    }
+
+    @Test public void localeOverrideRequiresAnAssignedProfileAndValidEnabledLocale() {
+        RuntimeConfigStore.Snapshot disabled = ProfileConfigResolver.resolveContent(
+            "persist.sys.locale=en-US\nspoof.enabled.locale=false");
+        assertNull(disabled.profileLocale);
+        assertNull(ProfileConfigResolver.resolveContent("").profileLocale);
+        assertNull(ProfileConfigResolver.resolveContent("persist.sys.locale=not a locale").profileLocale);
+        assertEquals(Locale.US, ProfileConfigResolver.resolveContent(
+            "persist.sys.locale=not a locale\nro.product.locale=en-US").profileLocale);
     }
 
     private static RuntimeConfigStore.Snapshot snapshot(String model) {

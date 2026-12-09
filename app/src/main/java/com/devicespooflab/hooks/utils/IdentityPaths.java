@@ -98,7 +98,7 @@ public final class IdentityPaths {
         public Map<String, String> paths() { return paths; }
 
         public String redirect(String path) {
-            if (paths.isEmpty()) return null;
+            if (paths.isEmpty() || !mayRedirect(path)) return null;
             String normalized = normalize(path);
             if (normalized == null) return null;
             for (String root : roots) {
@@ -106,6 +106,22 @@ public final class IdentityPaths {
                     || normalized.charAt(root.length()) == '/')) return redirectNormalized(paths, normalized);
             }
             return null;
+        }
+
+        private boolean mayRedirect(String path) {
+            if (path == null || path.isEmpty() || path.charAt(0) != '/') return false;
+            for (String root : roots) {
+                if (path.startsWith(root) && (path.length() == root.length()
+                    || path.charAt(root.length()) == '/')) return true;
+            }
+            if (path.length() > 1 && path.charAt(1) == '/') return true;
+            for (int index = 1; index < path.length(); index++) {
+                if (path.charAt(index - 1) != '/' || path.charAt(index) != '.') continue;
+                if (index == 1 && (index + 1 == path.length() || path.charAt(index + 1) == '/')) return true;
+                if (index + 1 < path.length() && path.charAt(index + 1) == '.'
+                    && (index + 2 == path.length() || path.charAt(index + 2) == '/')) return true;
+            }
+            return false;
         }
     }
 }

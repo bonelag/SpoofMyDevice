@@ -30,7 +30,7 @@ public final class ShellIdentityScript {
         String soc = input.getOrDefault("ro.soc.manufacturer", "") + " " + input.getOrDefault("ro.soc.model", "");
         boolean nonMediatek = !soc.trim().isEmpty() && !soc.toLowerCase(java.util.Locale.ROOT).matches(".*(mediatek|mtk).*")
             && !"false".equalsIgnoreCase(input.get("spoof.enabled.soc_model")) && !"0".equals(input.get("spoof.enabled.soc_model"));
-        if (nonVivo) script.append("'[ro.vivo.'*|'[ro.vendor.vivo.'*|'[persist.vivo.'*|'[vendor.gsm.project.'*) :;;\n");
+        if (nonVivo) script.append("'[ro.vivo.'*|'[ro.vendor.vivo.'*|'[persist.vivo.'*|'[vendor.gsm.project.'*|*'.bbk]: ['*) :;;\n");
         if (nonMediatek) script.append("'[ro.mediatek.'*|'[ro.vendor.mediatek.'*|'[ro.vendor.mtk_'*|'[ro.mtk.'*) :;;\n");
         script.append("*) printf '%s\\n' \"$__smd_line\";;\nesac\ndone\n}\n");
         if (!properties.isEmpty()) {
@@ -44,7 +44,7 @@ public final class ShellIdentityScript {
         for (Map.Entry<String, String> entry : properties.entrySet()) {
             script.append(quote(entry.getKey())).append(") printf '%s\\n' ").append(quote(entry.getValue())).append(";;\n");
         }
-        if (nonVivo) script.append("ro.vivo.*|ro.vendor.vivo.*|persist.vivo.*|vendor.gsm.project.*) printf '\\n';;\n");
+        if (nonVivo) script.append("ro.vivo.*|ro.vendor.vivo.*|persist.vivo.*|vendor.gsm.project.*|*.bbk) printf '\\n';;\n");
         if (nonMediatek) script.append("ro.mediatek.*|ro.vendor.mediatek.*|ro.vendor.mtk_*|ro.mtk.*) printf '\\n';;\n");
         script.append("*) command /system/bin/getprop \"$@\";;\nesac\nfi\n}\n");
         List<Map.Entry<String, String>> entries = new ArrayList<>(IdentityPaths.compact(paths).entrySet());

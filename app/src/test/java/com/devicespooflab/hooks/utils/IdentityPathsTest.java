@@ -89,8 +89,11 @@ public class IdentityPathsTest {
         paths.clear();
         assertEquals("/cache/cpu/cpu0", index.redirect("/data/../sys//devices/system/cpu/cpu0"));
         assertNull(index.redirect("/data/user/0/example/cache/smd_identity/file"));
+        assertNull(index.redirect("/data/user/0/example/cache/"));
         assertNull(index.redirect("/system/fonts/Roboto.ttf"));
         assertNull(index.redirect("/systematic/file"));
+        assertEquals("/cache/cpu/cpu0", index.redirect("//sys/devices/system/cpu/cpu0"));
+        assertEquals("/cache/cpu/cpu0", index.redirect("/./sys/devices/system/cpu/cpu0"));
         assertThrows(UnsupportedOperationException.class, () -> index.paths().clear());
     }
 }

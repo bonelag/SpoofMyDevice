@@ -20,6 +20,10 @@ public final class HardwareIdentity {
     public final long ramBytes;
     private final int[] frequencies;
     private final int[] parts;
+    private final boolean nonVivoBrand;
+    private final boolean nonMediatekSoc;
+    private final String wifiMac;
+    private final String bluetoothMac;
     private final Map<String, String> fileView;
     private final Map<String, List<String>> directoryView;
 
@@ -61,9 +65,18 @@ public final class HardwareIdentity {
             || model.contains("pixel 11 pro") || model.contains("xiaomi 15 ultra")) ? 16L : 12L;
         ramBytes = Math.max(256L * 1024 * 1024,
             Math.min(256L * 1024 * 1024 * 1024, longValue("hardware.ram_bytes", fallbackRam * 1024 * 1024 * 1024)));
+        String brandLower = value("ro.product.brand", "android").toLowerCase(Locale.ROOT);
+        nonVivoBrand = !(brandLower.contains("vivo") || brandLower.contains("iqoo"));
+        String socVendorLower = value("ro.soc.manufacturer", "").toLowerCase(Locale.ROOT);
+        nonMediatekSoc = !socVendorLower.contains("mediatek") && !socVendorLower.contains("mtk");
+        wifiMac = computeMacAddress("wifi");
+        bluetoothMac = computeMacAddress("bluetooth");
         directoryView = Collections.unmodifiableMap(createDirectories());
         fileView = Collections.unmodifiableMap(createFiles());
     }
+
+    public boolean isNonVivoBrand() { return nonVivoBrand; }
+    public boolean isNonMediatekSoc() { return nonMediatekSoc; }
 
     public boolean enabled(String field) {
         if (!active) return false;
@@ -122,19 +135,63 @@ public final class HardwareIdentity {
     }
 
     public String macAddress(String interfaceName) {
+        if ("wifi".equals(interfaceName)) return wifiMac;
+        if ("bluetooth".equals(interfaceName)) return bluetoothMac;
+        return computeMacAddress(interfaceName);
+    }
+
+    private String computeMacAddress(String interfaceName) {
         String supplied = value("network." + interfaceName + "_mac", "");
         if (supplied.matches("(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}")) return supplied.toLowerCase(Locale.ROOT);
         try {
-            byte[] bytes = MessageDigest.getInstance("SHA-256").digest((value("ro.build.fingerprint", marketingName())
-                + ":" + interfaceName).getBytes(StandardCharsets.UTF_8));
+            StringBuilder seed = new StringBuilder(value("ro.build.fingerprint", marketingName()));
+            String androidId = value("ANDROID_ID", "");
+            if (!androidId.isEmpty()) seed.append(':').append(androidId);
+            String serial = value("ro.serialno", value("ro.boot.serialno", ""));
+            if (!serial.isEmpty()) seed.append(':').append(serial);
+            seed.append(':').append(interfaceName);
+            byte[] bytes = MessageDigest.getInstance("SHA-256").digest(seed.toString().getBytes(StandardCharsets.UTF_8));
             bytes[0] = 2;
-            StringBuilder text = new StringBuilder();
+            StringBuilder text = new StringBuilder(17);
             for (int index = 0; index < 6; index++) {
                 if (index > 0) text.append(':');
                 text.append(String.format(Locale.ROOT, "%02x", bytes[index] & 255));
             }
             return text.toString();
         } catch (Exception ignored) { return "02:00:00:00:00:01"; }
+    }
+
+    public static boolean isUserStoragePath(String path) {
+        String normalized = IdentityPaths.normalize(path);
+        if (normalized == null) return false;
+        return matchesPathRoot(normalized, "/data")
+            || matchesPathRoot(normalized, "/storage")
+            || matchesPathRoot(normalized, "/sdcard")
+            || matchesPathRoot(normalized, "/mnt/user")
+            || matchesPathRoot(normalized, "/mnt/pass_through");
+    }
+
+    private static boolean matchesPathRoot(String path, String root) {
+        return path.startsWith(root) && (path.length() == root.length() || path.charAt(root.length()) == '/');
+    }
+
+    /** Returns {blocks, freeBlocks, availBlocks} scaled proportionally to targetBytes. */
+    public static long[] scaleStorageBlocks(long originalBlocks, long originalFree, long originalAvail,
+                                            long blockSize, long targetBytes) {
+        if (blockSize <= 0 || targetBytes <= 0) return null;
+        long newBlocks = Math.max(1L, targetBytes / blockSize);
+        long newFree;
+        long newAvail;
+        if (originalBlocks > 0) {
+            long clampedFree = Math.max(0L, Math.min(originalFree, originalBlocks));
+            long clampedAvail = Math.max(0L, Math.min(originalAvail, clampedFree));
+            newFree = Math.min(newBlocks, Math.round(((double) clampedFree * newBlocks) / originalBlocks));
+            newAvail = Math.min(newFree, Math.round(((double) clampedAvail * newBlocks) / originalBlocks));
+        } else {
+            newFree = newBlocks / 2;
+            newAvail = newBlocks / 2;
+        }
+        return new long[]{newBlocks, newFree, newAvail};
     }
 
     /** Returns null for unknown options or a disabled kernel view; callers then preserve the real command. */
@@ -163,7 +220,12 @@ public final class HardwareIdentity {
     /** OEM/partition aliases always resolve to the selected identity, not host ROM data. */
     public String propertyOverride(String key) {
         if (!active || key == null || HookSafetyPolicy.isRuntimeStateProperty(key)) return null;
-        String lower = key.toLowerCase(Locale.ROOT);
+        String lower = toLowerAsciiIfNeeded(key);
+        if (!lower.startsWith("ro.") && !lower.startsWith("persist.") && !lower.startsWith("vendor.")
+            && !lower.contains("market") && !lower.contains("petname")
+            && !lower.endsWith(".bbk") && !lower.endsWith(".modelname")) {
+            return values.get(key);
+        }
         if (lower.equals("ro.hardware.fingerprint") || lower.equals("ro.boot.fpsensor")
             || lower.equals("ro.boot.fp") || lower.equals("vendor.fingerprint.hwid")
             || lower.equals("persist.vendor.fingerprint.vendor")) {
@@ -223,17 +285,23 @@ public final class HardwareIdentity {
         }
         if (lower.equals("ro.boot.hardware.ddr")) return enabled("ram") ? "RAM," + ramType() : null;
         if (lower.equals("ro.vendor.ram.type") || lower.equals("ro.vendor.ddr.type")) return enabled("ram") ? ramType() : null;
-        String soc = value("ro.soc.manufacturer", "").toLowerCase(Locale.ROOT);
-        if (enabled("soc_model") && !soc.contains("mediatek") && !soc.contains("mtk")
+        if (enabled("soc_model") && nonMediatekSoc
             && (lower.startsWith("ro.mediatek.") || lower.startsWith("ro.vendor.mediatek.")
                 || lower.startsWith("ro.vendor.mtk_") || lower.startsWith("ro.mtk."))) return "";
         String explicit = values.get(key);
         if (explicit != null) return explicit;
-        String brand = value("ro.product.brand", "android").toLowerCase(Locale.ROOT);
-        if (!(brand.contains("vivo") || brand.contains("iqoo")) && (lower.startsWith("ro.vivo.")
+        if (nonVivoBrand && (lower.startsWith("ro.vivo.")
             || lower.startsWith("ro.vendor.vivo.") || lower.startsWith("persist.vivo.")
             || lower.startsWith("vendor.gsm.project.") || lower.endsWith(".bbk"))) return "";
         return null;
+    }
+
+    private static String toLowerAsciiIfNeeded(String value) {
+        for (int index = 0; index < value.length(); index++) {
+            char ch = value.charAt(index);
+            if (ch >= 'A' && ch <= 'Z') return value.toLowerCase(Locale.ROOT);
+        }
+        return value;
     }
 
     public Map<String, String> propertyAliases() {

@@ -80,17 +80,24 @@ public class PackageManagerHooks {
                 new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
+                        if (!ConfigManager.hasAssignedProfile()) {
+                            return;
+                        }
                         String feature = (String) param.args[0];
                         if (feature == null) {
                             return;
                         }
                         int version = (Integer) param.args[1];
                         if ("android.hardware.vulkan.version".equals(feature)) {
-                            param.setResult(version <= ConfigManager.getVulkanVersionCode());
+                            if (ConfigManager.isSpoofEnabled(ConfigManager.FIELD_VULKAN_VERSION)) {
+                                param.setResult(version <= ConfigManager.getVulkanVersionCode());
+                            }
                             return;
                         }
                         if ("android.hardware.vulkan.level".equals(feature)) {
-                            param.setResult(version <= ConfigManager.getVulkanLevel());
+                            if (ConfigManager.isSpoofEnabled(ConfigManager.FIELD_VULKAN_LEVEL)) {
+                                param.setResult(version <= ConfigManager.getVulkanLevel());
+                            }
                             return;
                         }
                         Boolean override = overrideFeature(feature);
@@ -110,29 +117,37 @@ public class PackageManagerHooks {
                 new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
+                        if (!ConfigManager.hasAssignedProfile()) {
+                            return;
+                        }
                         Object[] features = (Object[]) param.getResult();
                         if (features == null) {
                             return;
                         }
 
                         Class<?> featureInfoClass = features.getClass().getComponentType();
-                        List<Object> filtered = new ArrayList<>();
+                        List<Object> filtered = new ArrayList<>(features.length);
+                        boolean spoofGl = ConfigManager.isSpoofEnabled(ConfigManager.FIELD_GL_VERSION);
+                        boolean spoofVkVersion = ConfigManager.isSpoofEnabled(ConfigManager.FIELD_VULKAN_VERSION);
+                        boolean spoofVkLevel = ConfigManager.isSpoofEnabled(ConfigManager.FIELD_VULKAN_LEVEL);
 
                         for (Object feature : features) {
                             try {
                                 String name = (String) XposedHelpers.getObjectField(feature, "name");
                                 if (name == null) {
-                                    int reqGl = XposedHelpers.getIntField(feature, "reqGlEsVersion");
-                                    if (reqGl > 0) {
-                                        XposedHelpers.setIntField(feature, "reqGlEsVersion", ConfigManager.getGlEsVersionCode());
+                                    if (spoofGl) {
+                                        int reqGl = XposedHelpers.getIntField(feature, "reqGlEsVersion");
+                                        if (reqGl > 0) {
+                                            XposedHelpers.setIntField(feature, "reqGlEsVersion", ConfigManager.getGlEsVersionCode());
+                                        }
                                     }
                                     filtered.add(feature);
                                     continue;
                                 }
 
-                                if ("android.hardware.vulkan.version".equals(name)) {
+                                if ("android.hardware.vulkan.version".equals(name) && spoofVkVersion) {
                                     XposedHelpers.setIntField(feature, "version", ConfigManager.getVulkanVersionCode());
-                                } else if ("android.hardware.vulkan.level".equals(name)) {
+                                } else if ("android.hardware.vulkan.level".equals(name) && spoofVkLevel) {
                                     XposedHelpers.setIntField(feature, "version", ConfigManager.getVulkanLevel());
                                 }
 
@@ -158,6 +173,9 @@ public class PackageManagerHooks {
     }
 
     private static Boolean overrideFeature(String featureName) {
+        if (!ConfigManager.hasAssignedProfile()) {
+            return null;
+        }
         String normalized = featureName.toLowerCase(Locale.US);
 
         for (String denied : EMULATOR_FEATURES) {

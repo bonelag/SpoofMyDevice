@@ -104,7 +104,7 @@ public class ShellIdentityScriptTest {
     }
 
     @Test public void dumpFiltersDuplicatePhysicalAliasesThenEmitsEachConfiguredValueOnce() throws Exception {
-        String commands = "__fixture_getprop() { printf '%s\\n' '[ro.product.model]: [physical1]' '[ro.product.model]: [physical2]' '[unrelated.key]: [original]' '[sys.boot_completed]: [1]'; }\ngetprop\n";
+        String commands = "__fixture_getprop() { printf '%s\\n' '[ro.product.model]: [physical1]' '[ro.product.model]: [physical2]' '[ro.hardware.bbk]: [vivo_host]' '[unrelated.key]: [original]' '[sys.boot_completed]: [1]'; }\ngetprop\ngetprop ro.hardware.bbk\n";
         String output = execute(ShellIdentityScript.build(properties(), Collections.emptyMap()), commands);
         assertEquals(1, output.split("\\[ro.product.model\\]:", -1).length - 1);
         assertTrue(output.contains("[ro.product.model]: [Pixel 10 Pro]"));
@@ -112,6 +112,7 @@ public class ShellIdentityScriptTest {
         assertTrue(output.contains("[sys.boot_completed]: [1]"));
         assertFalse(output.contains("physical1"));
         assertFalse(output.contains("physical2"));
+        assertFalse(output.contains("vivo_host"));
     }
 
     private Map<String, String> properties() {

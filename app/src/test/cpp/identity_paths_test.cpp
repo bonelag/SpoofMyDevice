@@ -46,8 +46,19 @@ int main() {
         assert(!smd::may_redirect_identity_path("/system/fonts/Roboto.ttf"));
         assert(!smd::may_redirect_identity_path("/apex/com.android.art/lib64/libart.so"));
         assert(smd::identity_path_parent(paths, "/sys/power/state", true) == nullptr);
+        assert(smd::is_user_storage_path("/data/user/0/example/files"));
+        assert(smd::is_user_storage_path("/storage/emulated/0"));
+        assert(!smd::is_user_storage_path("/system/app"));
+        assert(!smd::is_user_storage_path("/database/app.db"));
     }
     assert(allocations.load(std::memory_order_relaxed) == before);
+    assert(smd::is_user_storage_path("/data"));
+    assert(smd::is_user_storage_path("/sdcard/Download"));
+    assert(smd::is_user_storage_path("/mnt/user/0/primary"));
+    assert(smd::is_user_storage_path("/mnt/pass_through/0"));
+    assert(!smd::is_user_storage_path(nullptr));
+    assert(!smd::is_user_storage_path(""));
+    assert(!smd::is_user_storage_path("/vendor/lib64"));
     assert(smd::may_redirect_identity_path("cpu0/scaling_cur_freq"));
     assert(smd::may_redirect_identity_path("/data/../sys/devices/system/cpu/cpu0"));
     assert(smd::may_redirect_identity_path("/./sys/devices/system/cpu/cpu0"));

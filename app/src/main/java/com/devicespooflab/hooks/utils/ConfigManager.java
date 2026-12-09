@@ -525,35 +525,57 @@ public class ConfigManager {
         if (key.equals("ro.chipname") || key.equals("ro.hardware.chipname")) {
             return getBoardPlatform();
         }
+        if (key.equals("gsm.operator.iso-country")) {
+            return getOptionalConfigValue("gsm.sim.operator.iso-country");
+        }
         if (isHostLeakProperty(key)) {
             if (key.equals("ro.boot.product.hardware.sku") || key.equals("ro.boot.hardware.sku") || key.equals("ro.product.hardware.sku")) {
-                String sku = getFirstOptionalConfigValue("ro.boot.hardware.sku", "device.sku");
-                if (sku != null) return sku;
-                String brand = getBuildBrand();
-                String lowerBrand = brand != null ? brand.toLowerCase(Locale.US) : "";
-                if (lowerBrand.contains("samsung")) return "SM-S938B";
-                if (lowerBrand.contains("xiaomi")) return "xuanyuan";
-                return "";
+                return resolveSku(config.properties, key);
             }
             return "";
         }
         return defaultValue;
     }
 
+    private static String resolveSku(Map<String, String> source, String key) {
+        String explicit = firstNonEmpty(source, key, "ro.boot.hardware.sku", "ro.boot.product.hardware.sku", "device.sku", "device.odm_sku");
+        if (explicit != null) return explicit;
+        String brand = source.get("ro.product.brand");
+        String lowerBrand = brand != null ? brand.toLowerCase(Locale.US) : "";
+        if (lowerBrand.contains("samsung")) {
+            String model = firstNonEmpty(source, "ro.product.model");
+            return model != null ? model : "";
+        }
+        if (lowerBrand.contains("xiaomi") || lowerBrand.contains("redmi") || lowerBrand.contains("poco")) {
+            String device = firstNonEmpty(source, "ro.product.device", "ro.product.name");
+            return device != null ? device : "";
+        }
+        return "";
+    }
+
+    private static String firstNonEmpty(Map<String, String> source, String... keys) {
+        for (String key : keys) {
+            String value = source.get(key);
+            if (value != null) {
+                String trimmed = value.trim();
+                if (!trimmed.isEmpty()) return trimmed;
+            }
+        }
+        return null;
+    }
+
     public static boolean isHostLeakProperty(String key) {
-        if (!hasAssignedProfile() || key == null || key.isEmpty()
+        RuntimeConfigStore.Snapshot config = STORE.current();
+        if (!config.hasAssignedProfile() || key == null || key.isEmpty()
             || HookSafetyPolicy.isRuntimeStateProperty(key)) {
             return false;
         }
-        String brand = getBuildBrand();
-        String lowerBrand = brand != null ? brand.toLowerCase(Locale.US) : "";
-        boolean isNonVivo = !lowerBrand.contains("vivo") && !lowerBrand.contains("iqoo");
-        String soc = hardwareIdentity().value("ro.soc.manufacturer", "").toLowerCase(Locale.ROOT);
-        if (hardwareIdentity().enabled("soc_model") && !soc.contains("mediatek") && !soc.contains("mtk")
+        HardwareIdentity identity = config.hardware;
+        if (identity.enabled("soc_model") && identity.isNonMediatekSoc()
             && (key.startsWith("ro.mediatek.") || key.startsWith("ro.vendor.mediatek.")
                 || key.startsWith("ro.vendor.mtk_") || key.startsWith("ro.mtk."))) return true;
 
-        if (isNonVivo) {
+        if (identity.isNonVivoBrand()) {
             if (key.equals("vendor.gsm.project.baseband")
                 || key.startsWith("vendor.gsm.project.")
                 || key.equals("ro.boot.product.hardware.sku")
@@ -580,6 +602,50 @@ public class ConfigManager {
         return false;
     }
 
+    /** Populate synthesized properties from a snapshot without reading STORE.current(). */
+    static void populateSynthesizedProperties(
+        Map<String, String> source, HardwareIdentity identity, Map<String, String> target
+    ) {
+        if (!identity.active) return;
+        if (identity.enabled(FIELD_SIM_COUNTRY) && !target.containsKey("gsm.operator.iso-country")) {
+            String iso = firstNonEmpty(source, "gsm.operator.iso-country", "gsm.sim.operator.iso-country");
+            if (iso != null) target.put("gsm.operator.iso-country", iso);
+        }
+        String sku = resolveSku(source, "ro.boot.product.hardware.sku");
+        if (!sku.isEmpty()) {
+            if (!target.containsKey("ro.boot.product.hardware.sku")) target.put("ro.boot.product.hardware.sku", sku);
+            if (!target.containsKey("ro.boot.hardware.sku")) target.put("ro.boot.hardware.sku", sku);
+            if (!target.containsKey("ro.product.hardware.sku")) target.put("ro.product.hardware.sku", sku);
+        }
+        if (identity.enabled(FIELD_BASEBAND)) {
+            if (!target.containsKey("gsm.version.baseband")) {
+                String baseband = deriveBaseband(source);
+                if (baseband != null) target.put("gsm.version.baseband", baseband);
+            }
+            if (!target.containsKey("ro.baseband")) target.put("ro.baseband", deriveBasebandType(source));
+            if (!target.containsKey("ro.boot.baseband")) target.put("ro.boot.baseband", deriveBasebandType(source));
+        }
+        if (identity.enabled(FIELD_BUILD_USER) && !target.containsKey("ro.build.user")) {
+            target.put("ro.build.user", deriveBuildUser(source));
+        }
+        if (identity.enabled(FIELD_BUILD_HOST) && !target.containsKey("ro.build.host")) {
+            target.put("ro.build.host", deriveBuildHost(source));
+        }
+        long buildTime = deriveBuildTime(source);
+        if (identity.enabled(FIELD_BUILD_DATE_UTC) && !target.containsKey("ro.build.date.utc")) {
+            target.put("ro.build.date.utc", String.valueOf(buildTime / 1000L));
+        }
+        if (identity.enabled(FIELD_BUILD_DATE) && !target.containsKey("ro.build.date")) {
+            target.put("ro.build.date", formatBuildDate(buildTime));
+        }
+        if (identity.enabled(FIELD_GNSS_MODEL)) {
+            String gnss = firstNonEmpty(source, "ro.hardware.gps", "device.gnss_model");
+            String resolvedGnss = gnss != null ? gnss : "Qualcomm GNSS";
+            if (!target.containsKey("ro.hardware.gps")) target.put("ro.hardware.gps", resolvedGnss);
+            if (!target.containsKey("ro.boot.hardware.gps")) target.put("ro.boot.hardware.gps", resolvedGnss);
+        }
+    }
+
     public static Map<String, String> getEffectiveSystemProperties() {
         RuntimeConfigStore.Snapshot config = STORE.current();
         Map<String, String> result = new LinkedHashMap<>();
@@ -600,33 +666,7 @@ public class ConfigManager {
         result.putAll(config.hardware.propertyAliases());
         result.entrySet().removeIf(entry -> isHostLeakProperty(entry.getKey())
             && config.hardware.propertyOverride(entry.getKey()) == null);
-        if (!result.containsKey("ro.boot.product.hardware.sku")) {
-            String sku = getSystemProperty("ro.boot.product.hardware.sku", "");
-            if (!sku.isEmpty()) {
-                result.put("ro.boot.product.hardware.sku", sku);
-            }
-        }
-        if (!result.containsKey("gsm.version.baseband")) {
-            result.put("gsm.version.baseband", getBaseband());
-        }
-        if (!result.containsKey("ro.baseband")) {
-            result.put("ro.baseband", getBasebandType());
-        }
-        if (!result.containsKey("ro.build.user")) {
-            result.put("ro.build.user", getBuildUser());
-        }
-        if (!result.containsKey("ro.build.host")) {
-            result.put("ro.build.host", getBuildHost());
-        }
-        if (!result.containsKey("ro.build.date.utc")) {
-            result.put("ro.build.date.utc", String.valueOf(getBuildTime() / 1000L));
-        }
-        if (!result.containsKey("ro.build.date")) {
-            result.put("ro.build.date", formatBuildDate(getBuildTime()));
-        }
-        if (!result.containsKey("ro.hardware.gps")) {
-            result.put("ro.hardware.gps", getGnssHardwareModelName());
-        }
+        populateSynthesizedProperties(config.properties, config.hardware, result);
         return result;
     }
 
@@ -865,13 +905,19 @@ public class ConfigManager {
         if (key.equals("screen.density") || key.equals("ro.sf.lcd_density")) {
             return FIELD_SCREEN_DENSITY;
         }
-        if (key.equals("gsm.operator.alpha") || key.equals("gsm.sim.operator.alpha")) {
+        if (key.equals("gsm.operator.alpha")) {
             return FIELD_OPERATOR_ALPHA;
         }
-        if (key.equals("gsm.operator.numeric") || key.equals("gsm.sim.operator.numeric")) {
+        if (key.equals("gsm.sim.operator.alpha")) {
+            return FIELD_SIM_OPERATOR_ALPHA;
+        }
+        if (key.equals("gsm.operator.numeric")) {
             return FIELD_OPERATOR_NUMERIC;
         }
-        if (key.equals("gsm.sim.operator.iso-country")) {
+        if (key.equals("gsm.sim.operator.numeric")) {
+            return FIELD_SIM_OPERATOR_NUMERIC;
+        }
+        if (key.equals("gsm.sim.operator.iso-country") || key.equals("gsm.operator.iso-country")) {
             return FIELD_SIM_COUNTRY;
         }
         if (key.equals("persist.sys.timezone")) {
@@ -883,7 +929,9 @@ public class ConfigManager {
             || key.equals("ro.product.locale.region")) {
             return FIELD_LOCALE;
         }
-        if (key.equals("gsm.version.baseband") || key.equals("ro.baseband")) {
+        if (key.equals("gsm.version.baseband") || key.equals("gsm.version.baseband1")
+            || key.equals("gsm.version.baseband2") || key.equals("ro.baseband")
+            || key.equals("ro.boot.baseband")) {
             return FIELD_BASEBAND;
         }
         if (key.equals("ro.build.user")) {
@@ -943,12 +991,6 @@ public class ConfigManager {
         if (key.equals("webview.user_agent")) {
             return FIELD_USER_AGENT;
         }
-        if (key.equals("gsm.sim.operator.alpha")) {
-            return FIELD_SIM_OPERATOR_ALPHA;
-        }
-        if (key.equals("gsm.sim.operator.numeric")) {
-            return FIELD_SIM_OPERATOR_NUMERIC;
-        }
         if (key.equals("gpu.vendor")) {
             return FIELD_GPU_VENDOR;
         }
@@ -987,10 +1029,12 @@ public class ConfigManager {
     }
 
     public static String getLocaleTag() {
-        if (!isSpoofEnabled(FIELD_LOCALE)) {
-            return null;
-        }
-        return getFirstOptionalConfigValue("persist.sys.locale", "ro.product.locale");
+        Locale locale = getProfileLocale();
+        return locale == null ? null : locale.toLanguageTag();
+    }
+
+    public static Locale getProfileLocale() {
+        return STORE.current().profileLocale;
     }
 
     public static String getIMEI() {
@@ -1029,6 +1073,9 @@ public class ConfigManager {
     }
 
     public static String getSerial() {
+        if (!isSpoofEnabled(FIELD_SERIAL_NUMBER)) {
+            return null;
+        }
         return getFirstOptionalConfigValue("ro.serialno", "ro.boot.serialno", "SERIAL_NUMBER");
     }
 
@@ -1168,6 +1215,9 @@ public class ConfigManager {
     }
 
     public static String getWebViewUserAgent() {
+        if (!isSpoofEnabled(FIELD_USER_AGENT)) {
+            return null;
+        }
         String ua = getConfigValue("webview.user_agent");
         String targetModel = getBuildModel();
         String targetRelease = getBuildVersionRelease();
@@ -1249,33 +1299,35 @@ public class ConfigManager {
     }
 
     public static String getOdmSku() {
-        String sku = getFirstOptionalConfigValue("ro.boot.product.hardware.sku", "device.odm_sku");
-        if (sku != null) {
-            return sku;
+        if (!hasAssignedProfile()) {
+            return "";
         }
-        return "";
+        return resolveSku(STORE.current().properties, "ro.boot.product.hardware.sku");
     }
 
     public static String getSku() {
-        String sku = getFirstOptionalConfigValue("ro.boot.hardware.sku", "device.sku");
-        if (sku != null) {
-            return sku;
+        if (!hasAssignedProfile()) {
+            return "";
         }
-        return "";
+        return resolveSku(STORE.current().properties, "ro.boot.hardware.sku");
     }
 
     public static String getBaseband() {
         if (!isSpoofEnabled(FIELD_BASEBAND)) {
             return null;
         }
-        String baseband = getFirstOptionalConfigValue("gsm.version.baseband", "device.baseband");
+        return deriveBaseband(STORE.current().properties);
+    }
+
+    private static String deriveBaseband(Map<String, String> source) {
+        String baseband = firstNonEmpty(source, "gsm.version.baseband", "device.baseband");
         if (baseband != null) {
             return baseband;
         }
-        String brand = getBuildBrand();
-        String board = getBuildBoard();
-        String hardware = getBuildHardware();
-        String incremental = getBuildVersionIncremental();
+        String brand = source.get("ro.product.brand");
+        String board = source.get("ro.product.board");
+        String hardware = source.get("ro.hardware");
+        String incremental = source.get("ro.build.version.incremental");
         if (incremental == null) {
             incremental = "001";
         }
@@ -1294,12 +1346,12 @@ public class ConfigManager {
             }
             return "MPSS.DE.1.0-" + incremental;
         } else if (lowerBrand.contains("samsung")) {
-            String inc = getBuildVersionIncremental();
+            String inc = source.get("ro.build.version.incremental");
             if (inc != null && inc.length() >= 8) {
                 int underscore = inc.indexOf('_');
                 return underscore > 0 ? inc.substring(0, underscore) : inc;
             }
-            String dev = getBuildDevice();
+            String dev = source.get("ro.product.device");
             if ("pa3q".equalsIgnoreCase(dev)) {
                 return "S938BXXU0AXKG";
             }
@@ -1316,26 +1368,30 @@ public class ConfigManager {
     }
 
     public static String getBasebandType() {
-        String basebandType = getFirstOptionalConfigValue("ro.baseband", "ro.boot.baseband");
+        if (!isSpoofEnabled(FIELD_BASEBAND)) {
+            return null;
+        }
+        return deriveBasebandType(STORE.current().properties);
+    }
+
+    private static String deriveBasebandType(Map<String, String> source) {
+        String basebandType = firstNonEmpty(source, "ro.baseband", "ro.boot.baseband");
         if (basebandType != null) {
             return basebandType;
-        }
-        String board = getBuildBoard();
-        String hw = getBuildHardware();
-        String lowerBoard = board != null ? board.toLowerCase(Locale.US) : "";
-        String lowerHw = hw != null ? hw.toLowerCase(Locale.US) : "";
-        if (lowerBoard.contains("sun") || lowerHw.contains("qcom") || lowerHw.contains("qualcomm")) {
-            return "qcom";
         }
         return "qcom";
     }
 
     public static String getBuildUser() {
-        String user = getFirstOptionalConfigValue("ro.build.user", "device.build_user");
+        return deriveBuildUser(STORE.current().properties);
+    }
+
+    private static String deriveBuildUser(Map<String, String> source) {
+        String user = firstNonEmpty(source, "ro.build.user", "device.build_user");
         if (user != null) {
             return user;
         }
-        String brand = getBuildBrand();
+        String brand = source.get("ro.product.brand");
         if (brand != null) {
             String lower = brand.toLowerCase(Locale.US);
             if (lower.contains("xiaomi") || lower.contains("redmi") || lower.contains("poco")) {
@@ -1352,11 +1408,15 @@ public class ConfigManager {
     }
 
     public static String getBuildHost() {
-        String host = getFirstOptionalConfigValue("ro.build.host", "device.build_host");
+        return deriveBuildHost(STORE.current().properties);
+    }
+
+    private static String deriveBuildHost(Map<String, String> source) {
+        String host = firstNonEmpty(source, "ro.build.host", "device.build_host");
         if (host != null) {
             return host;
         }
-        String brand = getBuildBrand();
+        String brand = source.get("ro.product.brand");
         if (brand != null) {
             String lower = brand.toLowerCase(Locale.US);
             if (lower.contains("xiaomi") || lower.contains("redmi") || lower.contains("poco")) {
@@ -1373,7 +1433,11 @@ public class ConfigManager {
     }
 
     public static long getBuildTime() {
-        String utcStr = getFirstOptionalConfigValue("ro.build.date.utc", "device.build_time");
+        return deriveBuildTime(STORE.current().properties);
+    }
+
+    private static long deriveBuildTime(Map<String, String> source) {
+        String utcStr = firstNonEmpty(source, "ro.build.date.utc", "device.build_time");
         if (utcStr != null) {
             try {
                 long parsed = Long.parseLong(utcStr);
@@ -1381,7 +1445,7 @@ public class ConfigManager {
             } catch (Throwable ignored) {
             }
         }
-        String patch = getBuildVersionSecurityPatch();
+        String patch = source.get("ro.build.version.security_patch");
         if (patch != null && patch.length() >= 10) {
             try {
                 SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
@@ -1407,6 +1471,9 @@ public class ConfigManager {
     }
 
     public static String getGnssHardwareModelName() {
+        if (!isSpoofEnabled(FIELD_GNSS_MODEL)) {
+            return null;
+        }
         String gnss = getFirstOptionalConfigValue("ro.hardware.gps", "device.gnss_model");
         if (gnss != null) {
             return gnss;
@@ -1415,6 +1482,9 @@ public class ConfigManager {
     }
 
     public static int getGnssYearOfHardware() {
+        if (!isSpoofEnabled(FIELD_GNSS_YEAR)) {
+            return 0;
+        }
         String yearStr = getOptionalConfigValue("device.gnss_year");
         if (yearStr != null) {
             int year = parseInt(yearStr, 0);
@@ -1616,8 +1686,8 @@ public class ConfigManager {
     }
 
     private static byte[] decodeHex(String hex) {
-        String normalized = hex.replace(" ", "").replace(":", "");
-        if ((normalized.length() % 2) != 0) {
+        String normalized = hex.replace(" ", "").replace(":", "").replace("-", "");
+        if (normalized.isEmpty() || (normalized.length() % 2) != 0) {
             return null;
         }
 

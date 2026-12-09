@@ -16,14 +16,17 @@
 #include <GLES2/gl2.h>
 #include <vulkan/vulkan.h>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <cstdarg>
+#include <algorithm>
 #include <atomic>
 #include <map>
 #include <set>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -35,9 +38,10 @@ struct State {
 std::shared_ptr<const State> current = std::make_shared<const State>();
 const std::shared_ptr<const State> inactive = std::make_shared<const State>();
 pid_t owner_pid = 0;
+bool owner_eligible = false;
 std::atomic<bool> runtime_version_bypass{false};
 std::mutex strings_mutex;
-std::map<std::string, std::unique_ptr<std::string>> permanent_strings;
+std::map<std::string, std::unique_ptr<std::string>, std::less<>> permanent_strings;
 using ReadCallback = void (*)(const prop_info *, void (*)(void *, const char *, const char *, uint32_t), void *);
 ReadCallback original_read_callback = nullptr;
 std::set<void *> hooked_addresses;
@@ -45,7 +49,9 @@ struct CodeRange {
     std::atomic<uintptr_t> first{0};
     std::atomic<uintptr_t> last{0};
 };
-CodeRange application_ranges[512];
+constexpr size_t MAX_APP_RANGES = 512;
+CodeRange application_ranges[MAX_APP_RANGES];
+std::atomic<size_t> application_range_limit{0};
 bool eligible();
 
 bool app_library(const dl_phdr_info *info) {
@@ -62,14 +68,23 @@ void collect_app_code(dl_phdr_info *info, size_t, void *) {
         if (header.p_type != PT_LOAD || (header.p_flags & PF_X) == 0) continue;
         uintptr_t first = info->dlpi_addr + header.p_vaddr;
         uintptr_t last = first + header.p_memsz;
+        size_t limit = application_range_limit.load(std::memory_order_acquire);
         bool known = false;
-        for (const auto &range : application_ranges) if (range.first.load(std::memory_order_acquire) == first) { known = true; break; }
+        for (size_t slot = 0; slot < limit; ++slot) {
+            if (application_ranges[slot].first.load(std::memory_order_acquire) == first) { known = true; break; }
+        }
         if (known) continue;
-        for (auto &range : application_ranges) {
+        for (size_t slot = 0; slot < MAX_APP_RANGES; ++slot) {
+            auto &range = application_ranges[slot];
             uintptr_t empty = 0;
             if (range.first.compare_exchange_strong(empty, 1)) {
                 range.last.store(last, std::memory_order_relaxed);
                 range.first.store(first, std::memory_order_release);
+                size_t needed = slot + 1;
+                size_t current_limit = application_range_limit.load(std::memory_order_relaxed);
+                while (current_limit < needed
+                    && !application_range_limit.compare_exchange_weak(
+                        current_limit, needed, std::memory_order_release, std::memory_order_relaxed)) { }
                 break;
             }
         }
@@ -77,11 +92,13 @@ void collect_app_code(dl_phdr_info *info, size_t, void *) {
 }
 void forget_app_code(dl_phdr_info *info, size_t, void *) {
     if (!app_library(info)) return;
+    size_t limit = application_range_limit.load(std::memory_order_acquire);
     for (size_t index = 0; index < std::min<size_t>(info->dlpi_phnum, 256); index++) {
         const auto &header = info->dlpi_phdr[index];
         if (header.p_type != PT_LOAD || (header.p_flags & PF_X) == 0) continue;
         uintptr_t first = info->dlpi_addr + header.p_vaddr;
-        for (auto &range : application_ranges) {
+        for (size_t slot = 0; slot < limit; ++slot) {
+            auto &range = application_ranges[slot];
             uintptr_t expected = first;
             if (range.first.compare_exchange_strong(expected, 1)) {
                 range.last.store(0, std::memory_order_relaxed);
@@ -92,20 +109,33 @@ void forget_app_code(dl_phdr_info *info, size_t, void *) {
 }
 
 bool eligible() {
-    uid_t app = getuid() % 100000;
-    return getpid() == owner_pid && app >= 10000 && app <= 19999;
+    return owner_eligible && getpid() == owner_pid;
 }
 std::shared_ptr<const State> state() {
     // Never acquire shared-pointer/global locks in a forked child before exec.
     if (getpid() != owner_pid) return inactive;
     return std::atomic_load(&current);
 }
-bool begins(const std::string &text, const char *prefix) { return text.rfind(prefix, 0) == 0; }
-bool ends(const std::string &text, const char *suffix) {
-    size_t length = std::strlen(suffix);
-    return text.size() >= length && text.compare(text.size() - length, length, suffix) == 0;
+bool begins(std::string_view text, std::string_view prefix) noexcept {
+    return text.size() >= prefix.size() && text.compare(0, prefix.size(), prefix) == 0;
 }
-bool runtime_property(const std::string &key) {
+bool ends(std::string_view text, std::string_view suffix) noexcept {
+    return text.size() >= suffix.size() && text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+char to_lower_ascii(char ch) noexcept {
+    return (ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch + ('a' - 'A')) : ch;
+}
+bool contains_icase(std::string_view haystack, std::string_view lower_needle) noexcept {
+    if (lower_needle.empty() || haystack.size() < lower_needle.size()) return false;
+    size_t max_start = haystack.size() - lower_needle.size();
+    for (size_t i = 0; i <= max_start; ++i) {
+        size_t j = 0;
+        while (j < lower_needle.size() && to_lower_ascii(haystack[i + j]) == lower_needle[j]) ++j;
+        if (j == lower_needle.size()) return true;
+    }
+    return false;
+}
+bool runtime_property(std::string_view key) noexcept {
     return begins(key, "init.svc.") || begins(key, "sys.boot") || key == "dev.bootcomplete"
         || key == "service.bootanim.exit" || key == "sys.shutdown.requested" || key == "sys.powerctl";
 }
@@ -113,7 +143,7 @@ const std::string *get(const State &snapshot, std::string_view key) {
     auto item = snapshot.properties.find(key);
     return item == snapshot.properties.end() ? nullptr : &item->second;
 }
-bool sensitive_driver_key(const std::string &key) {
+bool sensitive_driver_key(std::string_view key) noexcept {
     return key == "ro.hardware.egl" || key == "ro.hardware.vulkan" || key == "ro.boot.hardware.vulkan" || key == "ro.hardware.gralloc"
         || key == "ro.hardware.power" || key == "ro.board.platform" || key == "ro.hardware"
         || begins(key, "ro.product.cpu.abi") || begins(key, "ro.mediatek.")
@@ -121,48 +151,70 @@ bool sensitive_driver_key(const std::string &key) {
 }
 bool application_caller(const State &, void *address) {
     uintptr_t caller = reinterpret_cast<uintptr_t>(address);
-    for (const auto &range : application_ranges) {
+    size_t limit = application_range_limit.load(std::memory_order_acquire);
+    for (size_t slot = 0; slot < limit; ++slot) {
+        const auto &range = application_ranges[slot];
         uintptr_t first = range.first.load(std::memory_order_acquire);
         if (first > 1 && caller >= first && caller < range.last.load(std::memory_order_relaxed)) return true;
     }
     return false;
 }
-bool enabled(const State &snapshot, const std::string &field) {
-    const auto *value = get(snapshot, "spoof.enabled." + field);
+bool enabled(const State &snapshot, std::string_view field) {
+    constexpr std::string_view prefix = "spoof.enabled.";
+    if (prefix.size() + field.size() > 80) return true;
+    char buffer[80];
+    std::memcpy(buffer, prefix.data(), prefix.size());
+    std::memcpy(buffer + prefix.size(), field.data(), field.size());
+    const auto *value = get(snapshot, std::string_view(buffer, prefix.size() + field.size()));
     return value == nullptr || *value == "true" || *value == "1";
 }
-const std::string *property(const State &snapshot, const std::string &key) {
-    if (snapshot.properties.empty() || runtime_property(key)) return nullptr;
-    if (runtime_version_bypass.load(std::memory_order_relaxed) && key.find(".build.version.") != std::string::npos) return nullptr;
+const std::string *property(const State &snapshot, std::string_view key) {
+    if (key.empty() || snapshot.properties.empty() || runtime_property(key)) return nullptr;
+    if (runtime_version_bypass.load(std::memory_order_relaxed) && key.find(".build.version.") != std::string_view::npos) return nullptr;
     const auto *soc_active = get(snapshot, "identity.soc.enabled");
     const auto *soc_vendor = get(snapshot, "identity.soc.manufacturer");
     if (soc_active != nullptr && *soc_active == "true" && soc_vendor != nullptr
-        && soc_vendor->find("MediaTek") == std::string::npos && soc_vendor->find("Mediatek") == std::string::npos
-        && soc_vendor->find("mediatek") == std::string::npos && soc_vendor->find("MTK") == std::string::npos
+        && !contains_icase(*soc_vendor, "mediatek") && !contains_icase(*soc_vendor, "mtk")
         && (begins(key, "ro.mediatek.") || begins(key, "ro.vendor.mediatek.") || begins(key, "ro.vendor.mtk_") || begins(key, "ro.mtk."))) {
         static const std::string empty;
         return &empty;
     }
     if (const auto *direct = get(snapshot, key)) return direct;
-    if (key.find("marketname") != std::string::npos || key.find("market.name") != std::string::npos
-        || key.find("market_name") != std::string::npos || key.find("marketing_name") != std::string::npos
+    if (contains_icase(key, "marketname") || contains_icase(key, "market.name")
+        || contains_icase(key, "market_name") || contains_icase(key, "marketing_name")
         || key == "ro.product.nickname" || key == "persist.sys.devicename" || key == "ro.config.devicename") {
-        return enabled(snapshot, "model") ? get(snapshot, "ro.product.model") : nullptr;
+        if (!enabled(snapshot, "model")) return nullptr;
+        const auto *market = get(snapshot, "hardware.market_name");
+        return (market != nullptr && !market->empty()) ? market : get(snapshot, "ro.product.model");
     }
     if (begins(key, "ro.product.") || begins(key, "ro.vendor.product.")) {
-        for (const char *field : {"brand", "manufacturer", "model", "name", "device", "board"}) {
-            std::string suffix = "." + std::string(field);
-            if (ends(key, suffix.c_str()) && enabled(snapshot, std::strcmp(field, "name") == 0 ? "product" : field)) {
-                return get(snapshot, "ro.product." + std::string(field));
+        constexpr std::string_view fields[] = {"brand", "manufacturer", "model", "name", "device", "board"};
+        for (std::string_view field : fields) {
+            if (key.size() > field.size() + 1 && key[key.size() - field.size() - 1] == '.' && ends(key, field)) {
+                if (!enabled(snapshot, field == "name" ? std::string_view("product") : field)) return nullptr;
+                char buffer[48];
+                constexpr std::string_view root = "ro.product.";
+                std::memcpy(buffer, root.data(), root.size());
+                std::memcpy(buffer + root.size(), field.data(), field.size());
+                return get(snapshot, std::string_view(buffer, root.size() + field.size()));
             }
         }
     }
     size_t build = key.find(".build.");
-    if (build != std::string::npos) return get(snapshot, "ro.build." + key.substr(build + 7));
+    if (build != std::string_view::npos) {
+        std::string_view suffix = key.substr(build + 7);
+        constexpr std::string_view root = "ro.build.";
+        if (root.size() + suffix.size() <= 128) {
+            char buffer[128];
+            std::memcpy(buffer, root.data(), root.size());
+            std::memcpy(buffer + root.size(), suffix.data(), suffix.size());
+            return get(snapshot, std::string_view(buffer, root.size() + suffix.size()));
+        }
+    }
     if (begins(key, "ro.vendor.soc.model")) return enabled(snapshot, "soc_model") ? get(snapshot, "ro.soc.model") : nullptr;
     if (key == "ro.vendor.soc.manufacturer") return enabled(snapshot, "soc_manufacturer") ? get(snapshot, "ro.soc.manufacturer") : nullptr;
     const auto *brand = get(snapshot, "ro.product.brand");
-    if (brand != nullptr && *brand != "vivo" && *brand != "iqoo"
+    if (brand != nullptr && !contains_icase(*brand, "vivo") && !contains_icase(*brand, "iqoo")
         && (begins(key, "ro.vivo.") || begins(key, "ro.vendor.vivo.") || begins(key, "persist.vivo.")
             || begins(key, "vendor.gsm.project.") || ends(key, ".bbk"))) {
         static const std::string empty;
@@ -170,10 +222,13 @@ const std::string *property(const State &snapshot, const std::string &key) {
     }
     return nullptr;
 }
-const char *permanent(const std::string &text) {
+const char *permanent(std::string_view text) {
     std::lock_guard<std::mutex> lock(strings_mutex);
     auto found = permanent_strings.find(text);
-    if (found == permanent_strings.end()) found = permanent_strings.emplace(text, std::make_unique<std::string>(text)).first;
+    if (found == permanent_strings.end()) {
+        std::string owned(text);
+        found = permanent_strings.emplace(owned, std::make_unique<std::string>(owned)).first;
+    }
     return found->second->c_str();
 }
 std::string logical_path(const State &snapshot, const char *path, int directory = AT_FDCWD) {
@@ -371,12 +426,89 @@ int proxy_access(const char *path, int mode) {
     std::string target = (mode & W_OK) == 0 ? redirect(path) : std::string();
     return SHADOWHOOK_CALL_PREV(proxy_access, target.empty() ? path : target.c_str(), mode);
 }
+int proxy_faccessat(int directory, const char *path, int mode, int flags) {
+    smd::NativeHookGuard call;
+    SHADOWHOOK_STACK_SCOPE();
+    if (!call.primary()) return SHADOWHOOK_CALL_PREV(proxy_faccessat, directory, path, mode, flags);
+    std::string target = (mode & W_OK) == 0 ? redirect(path, directory) : std::string();
+    return SHADOWHOOK_CALL_PREV(proxy_faccessat, target.empty() ? directory : AT_FDCWD, target.empty() ? path : target.c_str(), mode, flags);
+}
 DIR *proxy_opendir(const char *path) {
     smd::NativeHookGuard call;
     SHADOWHOOK_STACK_SCOPE();
     if (!call.primary()) return SHADOWHOOK_CALL_PREV(proxy_opendir, path);
     std::string target = redirect(path);
     return SHADOWHOOK_CALL_PREV(proxy_opendir, target.empty() ? path : target.c_str());
+}
+template <typename StatType>
+void patch_storage_stat(StatType *data, uint64_t unit, const State &snapshot) {
+    if (data == nullptr || unit == 0) return;
+    const auto *active = get(snapshot, "identity.storage.enabled");
+    if (active == nullptr || *active != "true") return;
+    const auto *bytes_str = get(snapshot, "identity.storage.bytes");
+    if (bytes_str == nullptr || bytes_str->empty()) return;
+    char *end = nullptr;
+    unsigned long long target_bytes = std::strtoull(bytes_str->c_str(), &end, 10);
+    if (end == bytes_str->c_str() || target_bytes == 0) return;
+    uint64_t new_blocks = std::max<uint64_t>(1, static_cast<uint64_t>(target_bytes) / unit);
+    uint64_t orig_blocks = static_cast<uint64_t>(data->f_blocks);
+    uint64_t new_free = new_blocks / 2;
+    uint64_t new_avail = new_blocks / 2;
+    if (orig_blocks > 0) {
+        uint64_t orig_free = std::min<uint64_t>(static_cast<uint64_t>(data->f_bfree), orig_blocks);
+        uint64_t orig_avail = std::min<uint64_t>(static_cast<uint64_t>(data->f_bavail), orig_free);
+        new_free = std::min<uint64_t>(new_blocks, static_cast<uint64_t>((static_cast<long double>(orig_free) * new_blocks) / orig_blocks));
+        new_avail = std::min<uint64_t>(new_free, static_cast<uint64_t>((static_cast<long double>(orig_avail) * new_blocks) / orig_blocks));
+    }
+    data->f_blocks = static_cast<decltype(data->f_blocks)>(new_blocks);
+    data->f_bfree = static_cast<decltype(data->f_bfree)>(new_free);
+    data->f_bavail = static_cast<decltype(data->f_bavail)>(new_avail);
+}
+int proxy_statfs(const char *path, struct statfs *data) {
+    smd::NativeHookGuard call;
+    SHADOWHOOK_STACK_SCOPE();
+    if (!call.primary()) return SHADOWHOOK_CALL_PREV(proxy_statfs, path, data);
+    int result = SHADOWHOOK_CALL_PREV(proxy_statfs, path, data);
+    if (result == 0 && data != nullptr && eligible() && smd::is_user_storage_path(path)) {
+        auto snapshot = state();
+        patch_storage_stat(data, static_cast<uint64_t>(data->f_bsize), *snapshot);
+    }
+    return result;
+}
+int proxy_statfs64(const char *path, struct statfs64 *data) {
+    smd::NativeHookGuard call;
+    SHADOWHOOK_STACK_SCOPE();
+    if (!call.primary()) return SHADOWHOOK_CALL_PREV(proxy_statfs64, path, data);
+    int result = SHADOWHOOK_CALL_PREV(proxy_statfs64, path, data);
+    if (result == 0 && data != nullptr && eligible() && smd::is_user_storage_path(path)) {
+        auto snapshot = state();
+        patch_storage_stat(data, static_cast<uint64_t>(data->f_bsize), *snapshot);
+    }
+    return result;
+}
+int proxy_statvfs(const char *path, struct statvfs *data) {
+    smd::NativeHookGuard call;
+    SHADOWHOOK_STACK_SCOPE();
+    if (!call.primary()) return SHADOWHOOK_CALL_PREV(proxy_statvfs, path, data);
+    int result = SHADOWHOOK_CALL_PREV(proxy_statvfs, path, data);
+    if (result == 0 && data != nullptr && eligible() && smd::is_user_storage_path(path)) {
+        auto snapshot = state();
+        uint64_t unit = data->f_frsize != 0 ? static_cast<uint64_t>(data->f_frsize) : static_cast<uint64_t>(data->f_bsize);
+        patch_storage_stat(data, unit, *snapshot);
+    }
+    return result;
+}
+int proxy_statvfs64(const char *path, struct statvfs64 *data) {
+    smd::NativeHookGuard call;
+    SHADOWHOOK_STACK_SCOPE();
+    if (!call.primary()) return SHADOWHOOK_CALL_PREV(proxy_statvfs64, path, data);
+    int result = SHADOWHOOK_CALL_PREV(proxy_statvfs64, path, data);
+    if (result == 0 && data != nullptr && eligible() && smd::is_user_storage_path(path)) {
+        auto snapshot = state();
+        uint64_t unit = data->f_frsize != 0 ? static_cast<uint64_t>(data->f_frsize) : static_cast<uint64_t>(data->f_bsize);
+        patch_storage_stat(data, unit, *snapshot);
+    }
+    return result;
 }
 void copy(char *target, size_t size, const std::string *value) {
     if (value == nullptr || size == 0) return;
@@ -404,8 +536,12 @@ const char *proxy_sensor_name(const ASensor *sensor) {
     if (!call.primary()) return SHADOWHOOK_CALL_PREV(proxy_sensor_name, sensor);
     auto snapshot = state(); const auto *active = get(*snapshot, "identity.sensor.enabled");
     if (eligible() && active != nullptr && *active == "true") {
-        const auto *value = get(*snapshot, "identity.sensor." + std::to_string(ASensor_getType(sensor)) + ".name");
-        if (value != nullptr) return permanent(*value);
+        char buffer[48];
+        int len = std::snprintf(buffer, sizeof(buffer), "identity.sensor.%d.name", ASensor_getType(sensor));
+        if (len > 0 && static_cast<size_t>(len) < sizeof(buffer)) {
+            const auto *value = get(*snapshot, std::string_view(buffer, static_cast<size_t>(len)));
+            if (value != nullptr) return permanent(*value);
+        }
     }
     return SHADOWHOOK_CALL_PREV(proxy_sensor_name, sensor);
 }
@@ -415,8 +551,12 @@ const char *proxy_sensor_vendor(const ASensor *sensor) {
     if (!call.primary()) return SHADOWHOOK_CALL_PREV(proxy_sensor_vendor, sensor);
     auto snapshot = state(); const auto *active = get(*snapshot, "identity.sensor.enabled");
     if (eligible() && active != nullptr && *active == "true") {
-        const auto *value = get(*snapshot, "identity.sensor." + std::to_string(ASensor_getType(sensor)) + ".vendor");
-        if (value != nullptr) return permanent(*value);
+        char buffer[48];
+        int len = std::snprintf(buffer, sizeof(buffer), "identity.sensor.%d.vendor", ASensor_getType(sensor));
+        if (len > 0 && static_cast<size_t>(len) < sizeof(buffer)) {
+            const auto *value = get(*snapshot, std::string_view(buffer, static_cast<size_t>(len)));
+            if (value != nullptr) return permanent(*value);
+        }
     }
     return SHADOWHOOK_CALL_PREV(proxy_sensor_vendor, sensor);
 }
@@ -433,14 +573,46 @@ const GLubyte *proxy_gl_get_string(GLenum name) {
     }
     return value == nullptr ? SHADOWHOOK_CALL_PREV(proxy_gl_get_string, name) : reinterpret_cast<const GLubyte *>(permanent(*value));
 }
+uint32_t parse_vulkan_version(std::string_view text) noexcept {
+    unsigned int major = 0, minor = 0, patch = 0;
+    size_t first = text.find('.');
+    if (first == std::string_view::npos) return 0;
+    size_t second = text.find('.', first + 1);
+    auto parse_part = [](std::string_view part, unsigned int &out) noexcept -> bool {
+        if (part.empty()) return false;
+        unsigned int acc = 0;
+        for (char ch : part) {
+            if (ch < '0' || ch > '9') return false;
+            acc = acc * 10u + static_cast<unsigned int>(ch - '0');
+            if (acc > 4095u) return false;
+        }
+        out = acc;
+        return true;
+    };
+    if (!parse_part(text.substr(0, first), major)) return 0;
+    if (second == std::string_view::npos) {
+        if (!parse_part(text.substr(first + 1), minor)) return 0;
+    } else {
+        if (!parse_part(text.substr(first + 1, second - first - 1), minor)) return 0;
+        if (!parse_part(text.substr(second + 1), patch)) return 0;
+    }
+    return (major << 22) | (minor << 12) | patch;
+}
 void patch_vulkan(VkPhysicalDeviceProperties *properties, const State &snapshot) {
     if (properties == nullptr || !eligible() || snapshot.properties.empty()) return;
     if (enabled(snapshot, "gpu_renderer")) copy(properties->deviceName, sizeof(properties->deviceName), get(snapshot, "gpu.renderer"));
     const auto *vendor = get(snapshot, "gpu.vendor");
     if (vendor != nullptr && enabled(snapshot, "gpu_vendor")) {
-        if (vendor->find("Imagination") != std::string::npos) properties->vendorID = 0x1010;
-        else if (vendor->find("Qualcomm") != std::string::npos) properties->vendorID = 0x5143;
-        else if (vendor->find("ARM") != std::string::npos) properties->vendorID = 0x13b5;
+        if (contains_icase(*vendor, "imagination")) properties->vendorID = 0x1010;
+        else if (contains_icase(*vendor, "qualcomm")) properties->vendorID = 0x5143;
+        else if (contains_icase(*vendor, "arm")) properties->vendorID = 0x13b5;
+        else if (contains_icase(*vendor, "amd") || contains_icase(*vendor, "samsung")) properties->vendorID = 0x1002;
+        else if (contains_icase(*vendor, "nvidia")) properties->vendorID = 0x10de;
+    }
+    const auto *vk_version = get(snapshot, "vulkan.version");
+    if (vk_version != nullptr && enabled(snapshot, "vulkan_version")) {
+        uint32_t encoded = parse_vulkan_version(*vk_version);
+        if (encoded != 0) properties->apiVersion = encoded;
     }
 }
 void proxy_vk_properties(VkPhysicalDevice device, VkPhysicalDeviceProperties *properties) {
@@ -497,6 +669,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_devicespooflab_hooks_utils_Native
     owner_pid = getpid();
     uid_t app = getuid() % 100000;
     if (app < 10000 || app > 19999) return JNI_FALSE;
+    owner_eligible = true;
     shadowhook_register_dl_init_callback(collect_app_code, nullptr, nullptr);
     shadowhook_register_dl_fini_callback(forget_app_code, nullptr, nullptr);
     bool success = hook("libc.so", "__system_property_get", reinterpret_cast<void *>(proxy_property_get)) != nullptr;
@@ -522,7 +695,12 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_devicespooflab_hooks_utils_Native
     hook("libc.so", "readlink", reinterpret_cast<void *>(proxy_readlink));
     hook("libc.so", "readlinkat", reinterpret_cast<void *>(proxy_readlinkat));
     hook("libc.so", "access", reinterpret_cast<void *>(proxy_access));
+    hook("libc.so", "faccessat", reinterpret_cast<void *>(proxy_faccessat));
     hook("libc.so", "opendir", reinterpret_cast<void *>(proxy_opendir));
+    hook("libc.so", "statfs", reinterpret_cast<void *>(proxy_statfs));
+    hook("libc.so", "statfs64", reinterpret_cast<void *>(proxy_statfs64));
+    hook("libc.so", "statvfs", reinterpret_cast<void *>(proxy_statvfs));
+    hook("libc.so", "statvfs64", reinterpret_cast<void *>(proxy_statvfs64));
     hook("libc.so", "uname", reinterpret_cast<void *>(proxy_uname));
     hook("libandroid.so", "ASensor_getName", reinterpret_cast<void *>(proxy_sensor_name));
     hook("libandroid.so", "ASensor_getVendor", reinterpret_cast<void *>(proxy_sensor_vendor));

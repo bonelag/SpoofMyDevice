@@ -71,11 +71,13 @@ public class OpenGLHooks {
 
     private static void hookGles30(XC_LoadPackage.LoadPackageParam lpparam) {
         try {
-            XposedHelpers.findAndHookMethod(
-                "android.opengl.GLES30",
-                lpparam.classLoader,
-                "glGetString",
-                int.class,
+            java.lang.reflect.Method declared = XposedHelpers.findMethodExactIfExists(
+                "android.opengl.GLES30", lpparam.classLoader, "glGetString", int.class);
+            if (declared == null) {
+                return;
+            }
+            XposedBridge.hookMethod(
+                declared,
                 new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {

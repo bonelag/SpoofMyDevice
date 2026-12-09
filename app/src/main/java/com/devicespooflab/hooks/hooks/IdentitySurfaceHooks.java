@@ -1,6 +1,7 @@
 package com.devicespooflab.hooks.hooks;
 
 import android.hardware.Sensor;
+import android.system.StructStatVfs;
 import android.system.StructUtsname;
 import com.devicespooflab.hooks.utils.ConfigManager;
 import com.devicespooflab.hooks.utils.HardwareIdentity;
@@ -77,7 +78,7 @@ public final class IdentitySurfaceHooks {
                 }
             } catch (Throwable ignored) { }
         }
-        for (String method : new String[]{"exists", "isDirectory", "isFile", "canRead", "list", "listFiles"}) {
+        for (String method : new String[]{"exists", "isDirectory", "isFile", "canRead", "length", "list", "listFiles"}) {
             try {
                 XposedHelpers.findAndHookMethod(File.class, method, new XC_MethodHook() {
                     @Override protected void beforeHookedMethod(MethodHookParam param) {
@@ -90,6 +91,7 @@ public final class IdentitySurfaceHooks {
                         else if (method.equals("isDirectory")) param.setResult(target.isDirectory());
                         else if (method.equals("isFile")) param.setResult(target.isFile());
                         else if (method.equals("canRead")) param.setResult(target.canRead());
+                        else if (method.equals("length")) param.setResult(target.length());
                         else if (method.equals("list")) param.setResult(target.list());
                         else {
                             String[] names = target.list();
@@ -182,15 +184,40 @@ public final class IdentitySurfaceHooks {
     }
 
     private static void hookStorage(ClassLoader loader) {
+        Class<?> statFsClass = XposedHelpers.findClassIfExists("android.os.StatFs", loader);
+        if (statFsClass == null) return;
+
+        XC_MethodHook scaleStat = new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam param) {
+                if (param.hasThrowable()) return;
+                String path = param.args.length > 0 && param.args[0] instanceof String ? (String) param.args[0] : null;
+                if (path != null && !HardwareIdentity.isUserStoragePath(path)) return;
+                HardwareIdentity identity = ConfigManager.hardwareIdentity();
+                if (!identity.enabled("storage_metadata")) return;
+                long targetBytes;
+                try { targetBytes = Long.parseLong(identity.value("hardware.storage_bytes", "274877906944")); }
+                catch (NumberFormatException ignored) { return; }
+                try {
+                    Object statObj = XposedHelpers.getObjectField(param.thisObject, "mStat");
+                    if (!(statObj instanceof StructStatVfs)) return;
+                    StructStatVfs stat = (StructStatVfs) statObj;
+                    long unit = stat.f_bsize > 0 ? stat.f_bsize : stat.f_frsize;
+                    long[] scaled = HardwareIdentity.scaleStorageBlocks(
+                        stat.f_blocks, stat.f_bfree, stat.f_bavail, unit, targetBytes);
+                    if (scaled == null) return;
+                    StructStatVfs replacement = new StructStatVfs(
+                        stat.f_bsize, stat.f_frsize, scaled[0], scaled[1], scaled[2],
+                        stat.f_files, stat.f_ffree, stat.f_favail, stat.f_fsid, stat.f_flag, stat.f_namemax);
+                    XposedHelpers.setObjectField(param.thisObject, "mStat", replacement);
+                } catch (Throwable ignored) { }
+            }
+        };
+
         try {
-            XposedHelpers.findAndHookMethod("android.os.StatFs", loader, "getTotalBytes", new XC_MethodHook() {
-                @Override protected void afterHookedMethod(MethodHookParam param) {
-                    HardwareIdentity identity = ConfigManager.hardwareIdentity();
-                    if (!identity.enabled("storage_metadata")) return;
-                    try { param.setResult(Long.parseLong(identity.value("hardware.storage_bytes", "274877906944"))); }
-                    catch (NumberFormatException ignored) { }
-                }
-            });
+            XposedHelpers.findAndHookConstructor(statFsClass, String.class, scaleStat);
+        } catch (Throwable ignored) { }
+        try {
+            XposedHelpers.findAndHookMethod(statFsClass, "restat", String.class, scaleStat);
         } catch (Throwable ignored) { }
     }
 }

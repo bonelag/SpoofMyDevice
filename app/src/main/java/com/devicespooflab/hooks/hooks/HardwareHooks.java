@@ -59,8 +59,12 @@ public class HardwareHooks {
                         if (memInfo != null && ConfigManager.hardwareIdentity().enabled("ram")) {
                             long originalTotal = memInfo.totalMem;
                             if (originalTotal > 0) {
-                                double usedRatio = 1.0 - ((double) memInfo.availMem / originalTotal);
-                                memInfo.availMem = (long) (ramBytes * (1.0 - usedRatio));
+                                long clampedAvail = Math.max(0L, Math.min(memInfo.availMem, originalTotal));
+                                long scaledAvail = Math.round(((double) clampedAvail * ramBytes) / originalTotal);
+                                memInfo.availMem = Math.max(0L, Math.min(ramBytes, scaledAvail));
+                                if (memInfo.threshold > ramBytes) {
+                                    memInfo.threshold = Math.min(ramBytes / 8, memInfo.threshold);
+                                }
                             }
                             memInfo.totalMem = ramBytes;
                         }
@@ -71,7 +75,10 @@ public class HardwareHooks {
                 new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                        if (ConfigManager.hardwareIdentity().enabled("ram")) param.setResult(512);
+                        if (ConfigManager.hardwareIdentity().enabled("ram")) {
+                            long ramBytes = ConfigManager.hardwareIdentity().ramBytes;
+                            param.setResult(ramBytes <= 4L * 1024 * 1024 * 1024 ? 256 : 512);
+                        }
                     }
                 });
 
@@ -79,7 +86,10 @@ public class HardwareHooks {
                 new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                        if (ConfigManager.hardwareIdentity().enabled("ram")) param.setResult(1024);
+                        if (ConfigManager.hardwareIdentity().enabled("ram")) {
+                            long ramBytes = ConfigManager.hardwareIdentity().ramBytes;
+                            param.setResult(ramBytes <= 4L * 1024 * 1024 * 1024 ? 512 : 1024);
+                        }
                     }
                 });
 

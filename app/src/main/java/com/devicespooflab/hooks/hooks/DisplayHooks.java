@@ -7,8 +7,6 @@ import android.util.DisplayMetrics;
 
 import com.devicespooflab.hooks.utils.ConfigManager;
 
-import java.util.Locale;
-
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
@@ -53,6 +51,7 @@ public class DisplayHooks {
                     @Override protected void afterHookedMethod(MethodHookParam param) {
                         if (!ConfigManager.hasAssignedProfile()) return;
                         Point size = (Point) param.args[0];
+                        if (size == null) return;
                         if (ConfigManager.isSpoofEnabled(ConfigManager.FIELD_SCREEN_WIDTH)) size.x = ConfigManager.getScreenWidth();
                         if (ConfigManager.isSpoofEnabled(ConfigManager.FIELD_SCREEN_HEIGHT)) size.y = ConfigManager.getScreenHeight();
                     }
@@ -192,10 +191,19 @@ public class DisplayHooks {
                         if (!ConfigManager.shouldApplyScreenMetrics()) {
                             return;
                         }
+                        boolean widthEnabled = ConfigManager.isSpoofEnabled(ConfigManager.FIELD_SCREEN_WIDTH);
+                        boolean heightEnabled = ConfigManager.isSpoofEnabled(ConfigManager.FIELD_SCREEN_HEIGHT);
+                        if (!widthEnabled && !heightEnabled) {
+                            return;
+                        }
                         Point smallest = (Point) param.args[0];
                         Point largest = (Point) param.args[1];
-                        int shortSide = Math.min(ConfigManager.getScreenWidth(), ConfigManager.getScreenHeight());
-                        int longSide = Math.max(ConfigManager.getScreenWidth(), ConfigManager.getScreenHeight());
+                        int width = widthEnabled ? ConfigManager.getScreenWidth()
+                            : (smallest != null ? smallest.x : ConfigManager.getScreenWidth());
+                        int height = heightEnabled ? ConfigManager.getScreenHeight()
+                            : (largest != null ? largest.y : ConfigManager.getScreenHeight());
+                        int shortSide = Math.min(width, height);
+                        int longSide = Math.max(width, height);
                         if (smallest != null) {
                             smallest.set(shortSide, shortSide);
                         }
@@ -283,7 +291,6 @@ public class DisplayHooks {
     }
 
     private static void applyConfiguration(Configuration configuration) {
-        applyLocale(configuration);
         if (!ConfigManager.shouldApplyScreenMetrics()) {
             return;
         }
@@ -337,15 +344,4 @@ public class DisplayHooks {
         configuration.screenLayout = (configuration.screenLayout & ~Configuration.SCREENLAYOUT_SIZE_MASK) | sizeMask;
     }
 
-    private static void applyLocale(Configuration configuration) {
-        String languageTag = ConfigManager.getLocaleTag();
-        if (languageTag == null) {
-            return;
-        }
-        Locale locale = Locale.forLanguageTag(languageTag.replace('_', '-'));
-        if (locale.getLanguage().isEmpty()) {
-            return;
-        }
-        configuration.setLocale(locale);
-    }
 }

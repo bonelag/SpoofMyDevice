@@ -10,7 +10,6 @@ import com.devicespooflab.hooks.utils.IdentityPaths;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -249,12 +248,12 @@ public final class GetPropHooks {
         }
 
         if (request.fullDump) {
-            Map<String, String> spoofed = new LinkedHashMap<>(ConfigManager.getEffectiveSystemProperties());
+            Map<String, String> spoofed = ConfigManager.getEffectiveSystemProperties();
             if (ConfigManager.shouldBypassVersionSpoof(packageName)) {
                 spoofed.entrySet().removeIf(entry -> isVersionProperty(entry.getKey()));
             }
             return new RewritingProcess(originalProcess,
-                new GetPropOutputRewriter(spoofed, ConfigManager::isHostLeakProperty));
+                new GetPropOutputRewriter(spoofed, key -> !spoofed.containsKey(key) && ConfigManager.isHostLeakProperty(key)));
         }
 
         String key = request.propertyKey;
@@ -266,9 +265,6 @@ public final class GetPropHooks {
         }
 
         String spoofedValue = ConfigManager.getSystemProperty(key, null);
-        if (spoofedValue == null && ConfigManager.isHostLeakProperty(key)) {
-            spoofedValue = "";
-        }
         if (spoofedValue == null) {
             return null;
         }

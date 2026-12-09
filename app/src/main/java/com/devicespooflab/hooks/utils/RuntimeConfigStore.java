@@ -1,7 +1,9 @@
 package com.devicespooflab.hooks.utils;
 
 import java.util.Collections;
+import java.util.IllformedLocaleException;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -49,11 +51,40 @@ public final class RuntimeConfigStore {
         public final Map<String, String> properties;
         public final boolean fromEmbeddedDefaults;
         public final HardwareIdentity hardware;
+        public final Locale profileLocale;
 
         public Snapshot(Map<String, String> properties, boolean fromEmbeddedDefaults) {
-            this.properties = Collections.unmodifiableMap(new LinkedHashMap<>(properties));
+            Map<String, String> resolved = new LinkedHashMap<>(properties);
+            boolean assigned = !fromEmbeddedDefaults && !resolved.isEmpty();
+            String localeToggle = resolved.get(ConfigManager.KEY_SPOOF_TOGGLE_PREFIX + ConfigManager.FIELD_LOCALE);
+            profileLocale = assigned && (localeToggle == null || localeToggle.trim().isEmpty()
+                || "1".equals(localeToggle.trim()) || "true".equalsIgnoreCase(localeToggle.trim()))
+                ? resolveLocale(resolved) : null;
+            this.properties = Collections.unmodifiableMap(resolved);
             this.fromEmbeddedDefaults = fromEmbeddedDefaults;
-            this.hardware = new HardwareIdentity(this.properties, !fromEmbeddedDefaults && !this.properties.isEmpty());
+            this.hardware = new HardwareIdentity(this.properties, assigned);
+        }
+
+        private static Locale resolveLocale(Map<String, String> resolved) {
+            Locale locale = parseLocale(resolved.get("persist.sys.locale"));
+            if (locale == null) locale = parseLocale(resolved.get("ro.product.locale"));
+            if (locale == null) return null;
+            String tag = locale.toLanguageTag();
+            resolved.put("persist.sys.locale", tag);
+            resolved.put("ro.product.locale", tag);
+            resolved.put("ro.product.locale.language", locale.getLanguage());
+            resolved.put("ro.product.locale.region", locale.getCountry());
+            return locale;
+        }
+
+        private static Locale parseLocale(String tag) {
+            if (tag == null || tag.trim().isEmpty()) return null;
+            try {
+                Locale locale = new Locale.Builder().setLanguageTag(tag.trim().replace('_', '-')).build();
+                return locale.getLanguage().isEmpty() ? null : locale;
+            } catch (IllformedLocaleException invalidTag) {
+                return null;
+            }
         }
 
         public boolean hasAssignedProfile() {

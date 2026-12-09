@@ -60,6 +60,7 @@ public final class ScopedHardwareRuntime {
                 properties.put(key, alias == null ? entry.getValue() : alias);
             }
             properties.putAll(identity.propertyAliases());
+            ConfigManager.populateSynthesizedProperties(snapshot.properties, identity, properties);
             String safePackages = snapshot.properties.getOrDefault(ConfigManager.KEY_SAFE_MODE_PACKAGES, "");
             for (String selected : safePackages.split("[,\\n]")) {
                 if (selected.trim().equals(context.getPackageName())) {
@@ -79,9 +80,11 @@ public final class ScopedHardwareRuntime {
             properties.put("identity.storage.enabled", String.valueOf(identity.enabled("storage_metadata")));
             properties.put("identity.soc.enabled", String.valueOf(identity.enabled("soc_model")));
             properties.put("identity.soc.manufacturer", identity.value("ro.soc.manufacturer", ""));
-            for (int type = 1; type <= 40; type++) {
-                properties.put("identity.sensor." + type + ".name", identity.sensorName(type));
-                properties.put("identity.sensor." + type + ".vendor", identity.sensorVendor(type));
+            if (identity.enabled("sensor_metadata")) {
+                for (int type = 1; type <= 40; type++) {
+                    properties.put("identity.sensor." + type + ".name", identity.sensorName(type));
+                    properties.put("identity.sensor." + type + ".vendor", identity.sensorVendor(type));
+                }
             }
             IdentityFileCache.Prepared cache = IdentityFileCache.prepare(directory, identity.files(), identity.directories(), properties);
             View next = new View(cache.paths, properties, generation, cache.script);

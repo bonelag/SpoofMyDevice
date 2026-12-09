@@ -8,7 +8,10 @@ import com.devicespooflab.hooks.utils.ConfigManager;
 import com.devicespooflab.hooks.utils.RuntimeInitializerPolicy;
 import com.devicespooflab.hooks.utils.RuntimeSdkScope;
 import java.lang.reflect.Method;
+import java.util.Collections;
+import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 import de.robv.android.xposed.XC_MethodHook;
@@ -27,6 +30,7 @@ public class WebViewHooks {
     private static final Set<Class<?>> NATIVE_RUNTIME_CLASSES = ConcurrentHashMap.newKeySet();
     private static final Set<ClassLoader> SDK_RUNTIME_LOADERS = ConcurrentHashMap.newKeySet();
     private static final Set<Class<?>> USER_AGENT_CLASSES = ConcurrentHashMap.newKeySet();
+    private static final Map<Object, String> APPLIED_USER_AGENTS = Collections.synchronizedMap(new WeakHashMap<>());
     private static boolean runtimeSdkHooksInstalled;
     private static volatile boolean runtimeSdkGuardNeeded;
 
@@ -219,11 +223,12 @@ public class WebViewHooks {
                             // Hook getUserAgentString() on the actual implementation class
                             Class<?> settingsClass = settings.getClass();
 
-                            // Set spoofed UA immediately
+                            // Set spoofed UA once per WebSettings instance per UA value to avoid repeated IPC.
                             String spoofedUA = ConfigManager.getWebViewUserAgent();
-                            if (spoofedUA != null) {
+                            if (spoofedUA != null && !spoofedUA.equals(APPLIED_USER_AGENTS.get(settings))) {
                                 try {
                                     XposedHelpers.callMethod(settings, "setUserAgentString", spoofedUA);
+                                    APPLIED_USER_AGENTS.put(settings, spoofedUA);
                                 } catch (Exception e) {
                                     // Failed to set, that's okay
                                 }
@@ -262,76 +267,42 @@ public class WebViewHooks {
             return;
         }
 
-        try {
-            // Hook WebView(Context) constructor
-            XposedHelpers.findAndHookConstructor(webViewClass,
-                Context.class,
-                new XC_MethodHook() {
-                    @Override
-                    protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                        try {
-                            Object webView = param.thisObject;
-                            Object settings = XposedHelpers.callMethod(webView, "getSettings");
-
-                            String spoofedUA = ConfigManager.getWebViewUserAgent();
-                            if (spoofedUA != null) {
-                                XposedHelpers.callMethod(settings, "setUserAgentString", spoofedUA);
-                            }
-                        } catch (Exception e) {
-                            // Failed to set UA in constructor, that's okay
-                        }
+        XC_MethodHook constructorHook = new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                try {
+                    String spoofedUA = ConfigManager.getWebViewUserAgent();
+                    if (spoofedUA == null) {
+                        return;
                     }
-                });
+                    Object settings = XposedHelpers.callMethod(param.thisObject, "getSettings");
+                    if (settings != null && !spoofedUA.equals(APPLIED_USER_AGENTS.get(settings))) {
+                        XposedHelpers.callMethod(settings, "setUserAgentString", spoofedUA);
+                        APPLIED_USER_AGENTS.put(settings, spoofedUA);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        };
+
+        try {
+            XposedHelpers.findAndHookConstructor(webViewClass, Context.class, constructorHook);
         } catch (Exception e) {
             XposedBridge.log(TAG + ": Failed to hook WebView constructor: " + e.getMessage());
         }
-
         try {
-            // Hook WebView(Context, AttributeSet) constructor
-            XposedHelpers.findAndHookConstructor(webViewClass,
-                Context.class, android.util.AttributeSet.class,
-                new XC_MethodHook() {
-                    @Override
-                    protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                        try {
-                            Object webView = param.thisObject;
-                            Object settings = XposedHelpers.callMethod(webView, "getSettings");
-
-                            String spoofedUA = ConfigManager.getWebViewUserAgent();
-                            if (spoofedUA != null) {
-                                XposedHelpers.callMethod(settings, "setUserAgentString", spoofedUA);
-                            }
-                        } catch (Exception e) {
-                            // Failed to set UA in constructor, that's okay
-                        }
-                    }
-                });
+            XposedHelpers.findAndHookConstructor(webViewClass, Context.class, android.util.AttributeSet.class, constructorHook);
         } catch (Exception e) {
             XposedBridge.log(TAG + ": Failed to hook WebView(Context, AttributeSet) constructor: " + e.getMessage());
         }
-
         try {
-            // Hook WebView(Context, AttributeSet, int) constructor
-            XposedHelpers.findAndHookConstructor(webViewClass,
-                Context.class, android.util.AttributeSet.class, int.class,
-                new XC_MethodHook() {
-                    @Override
-                    protected void afterHookedMethod(MethodHookParam param) throws Throwable {
-                        try {
-                            Object webView = param.thisObject;
-                            Object settings = XposedHelpers.callMethod(webView, "getSettings");
-
-                            String spoofedUA = ConfigManager.getWebViewUserAgent();
-                            if (spoofedUA != null) {
-                                XposedHelpers.callMethod(settings, "setUserAgentString", spoofedUA);
-                            }
-                        } catch (Exception e) {
-                            // Failed to set UA in constructor, that's okay
-                        }
-                    }
-                });
+            XposedHelpers.findAndHookConstructor(webViewClass, Context.class, android.util.AttributeSet.class, int.class, constructorHook);
         } catch (Exception e) {
             XposedBridge.log(TAG + ": Failed to hook WebView(Context, AttributeSet, int) constructor: " + e.getMessage());
+        }
+        try {
+            XposedHelpers.findAndHookConstructor(webViewClass, Context.class, android.util.AttributeSet.class, int.class, int.class, constructorHook);
+        } catch (Throwable ignored) {
         }
     }
 }

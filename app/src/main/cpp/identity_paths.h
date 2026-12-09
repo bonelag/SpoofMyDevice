@@ -17,6 +17,14 @@ inline bool subtree(std::string_view path, std::string_view root) noexcept {
     return starts_with(path, root) && (path.size() == root.size() || path[root.size()] == '/');
 }
 
+inline bool is_user_storage_path(const char *path) noexcept {
+    if (path == nullptr || path[0] != '/') return false;
+    std::string_view value(path);
+    return subtree(value, "/data") || subtree(value, "/storage")
+        || subtree(value, "/sdcard") || subtree(value, "/mnt/user")
+        || subtree(value, "/mnt/pass_through");
+}
+
 // All virtual identity files live in these OS trees. Ordinary absolute app,
 // APK, font, database and library paths bypass snapshot locks and allocations.
 // Relative paths and root-changing dot segments still need normal resolution.

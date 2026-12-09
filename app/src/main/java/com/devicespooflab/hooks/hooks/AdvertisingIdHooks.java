@@ -2,6 +2,9 @@ package com.devicespooflab.hooks.hooks;
 
 import com.devicespooflab.hooks.utils.ConfigManager;
 
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
@@ -11,71 +14,58 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
  */
 public class AdvertisingIdHooks {
 
+    private static final Set<Class<?>> HOOKED_INFO_CLASSES = ConcurrentHashMap.newKeySet();
+
     public static void hook(XC_LoadPackage.LoadPackageParam lpparam) {
-        Class<?> advertisingIdInfoClass = XposedHelpers.findClassIfExists(
-                "com.google.android.gms.ads.identifier.AdvertisingIdClient$Info",
-                lpparam.classLoader
-        );
-
-        if (advertisingIdInfoClass != null) {
-            try {
-                XposedHelpers.findAndHookMethod(advertisingIdInfoClass, "getId",
-                        new XC_MethodHook() {
-                            @Override
-                            protected void afterHookedMethod(MethodHookParam param) {
-                                String spoofedValue = ConfigManager.getGAID();
-                                if (spoofedValue != null) {
-                                    param.setResult(spoofedValue);
-                                }
-                            }
-                        });
-            } catch (NoSuchMethodError ignored) {
-            }
-        }
-
-        Class<?> altAdvertisingIdInfoClass = XposedHelpers.findClassIfExists(
-                "com.google.android.gms.common.api.internal.zzx",
-                lpparam.classLoader
-        );
-
-        if (altAdvertisingIdInfoClass != null) {
-            try {
-                XposedHelpers.findAndHookMethod(altAdvertisingIdInfoClass, "getId",
-                        new XC_MethodHook() {
-                            @Override
-                            protected void afterHookedMethod(MethodHookParam param) {
-                                String spoofedValue = ConfigManager.getGAID();
-                                if (spoofedValue != null) {
-                                    param.setResult(spoofedValue);
-                                }
-                            }
-                        });
-            } catch (NoSuchMethodError ignored) {
-            }
-        }
+        hookInfoClass(XposedHelpers.findClassIfExists(
+            "com.google.android.gms.ads.identifier.AdvertisingIdClient$Info",
+            lpparam.classLoader
+        ));
+        hookInfoClass(XposedHelpers.findClassIfExists(
+            "com.google.android.gms.common.api.internal.zzx",
+            lpparam.classLoader
+        ));
 
         Class<?> advertisingIdClientClass = XposedHelpers.findClassIfExists(
-                "com.google.android.gms.ads.identifier.AdvertisingIdClient",
-                lpparam.classLoader
+            "com.google.android.gms.ads.identifier.AdvertisingIdClient",
+            lpparam.classLoader
         );
-
         if (advertisingIdClientClass != null) {
             try {
                 XposedHelpers.findAndHookMethod(advertisingIdClientClass,
-                        "getAdvertisingIdInfo",
-                        android.content.Context.class,
-                        new XC_MethodHook() {
-                            @Override
-                            protected void afterHookedMethod(MethodHookParam param) {
-                                Object info = param.getResult();
-                                if (info != null) {
-                                    // The getId() hook above will handle returning our GAID
-                                    // when the app calls info.getId()
-                                }
+                    "getAdvertisingIdInfo",
+                    android.content.Context.class,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            Object info = param.getResult();
+                            if (info != null) {
+                                hookInfoClass(info.getClass());
                             }
-                        });
+                        }
+                    });
             } catch (NoSuchMethodError ignored) {
             }
+        }
+    }
+
+    private static void hookInfoClass(Class<?> infoClass) {
+        if (infoClass == null || !HOOKED_INFO_CLASSES.add(infoClass)) {
+            return;
+        }
+        try {
+            XposedHelpers.findAndHookMethod(infoClass, "getId",
+                new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        String spoofedValue = ConfigManager.getGAID();
+                        if (spoofedValue != null) {
+                            param.setResult(spoofedValue);
+                        }
+                    }
+                });
+        } catch (Throwable ignored) {
+            HOOKED_INFO_CLASSES.remove(infoClass);
         }
     }
 }

@@ -293,6 +293,7 @@ public class ConfigFileManager {
         append(builder, "gsm.sim.operator.alpha", profile.getSimOperatorAlpha());
         append(builder, "gsm.sim.operator.numeric", profile.getSimOperatorNumeric());
         append(builder, "gsm.sim.operator.iso-country", profile.getSimCountryIso());
+        append(builder, "gsm.operator.iso-country", profile.getSimCountryIso());
         append(builder, "persist.sys.timezone", profile.getTimezone());
         append(builder, "persist.sys.locale", profile.getLocale());
         append(builder, "ro.product.locale", profile.getLocale());
@@ -568,6 +569,7 @@ public class ConfigFileManager {
             "gsm.sim.operator.alpha",
             "gsm.sim.operator.numeric",
             "gsm.sim.operator.iso-country",
+            "gsm.operator.iso-country",
             "persist.sys.timezone",
             "persist.sys.locale",
             "ro.product.locale",
@@ -604,12 +606,12 @@ public class ConfigFileManager {
     }
 
     private String localeLanguage(String localeTag) {
-        Locale locale = Locale.forLanguageTag(nullable(localeTag));
+        Locale locale = Locale.forLanguageTag(nullable(localeTag).trim().replace('_', '-'));
         return nullable(locale.getLanguage());
     }
 
     private String localeRegion(String localeTag) {
-        Locale locale = Locale.forLanguageTag(nullable(localeTag));
+        Locale locale = Locale.forLanguageTag(nullable(localeTag).trim().replace('_', '-'));
         return nullable(locale.getCountry()).toUpperCase(Locale.US);
     }
 

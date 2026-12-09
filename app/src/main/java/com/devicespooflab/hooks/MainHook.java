@@ -161,20 +161,20 @@ public final class MainHook {
         }
     }
 
-    private void initializeHooks(XC_LoadPackage.LoadPackageParam lpparam) {
+    private void initializeHooks(XC_LoadPackage.LoadPackageParam lpparam, Context context) {
         String processName = lpparam.processName == null ? lpparam.packageName : lpparam.processName;
         if (!INITIALIZED_HOOK_PROCESSES.add(processName)) return;
 
         BuildHooks.captureOriginals(lpparam.classLoader);
         // Resolve native/platform APIs against the physical OS before applying assigned Build.
         try (RuntimeSdkScope.Lease runtime = BuildHooks.useRuntimeSdk()) {
-            initializeRuntimeHooks(lpparam);
+            initializeRuntimeHooks(lpparam, context);
         }
         BuildHooks.hook(lpparam);
         XposedBridge.log(TAG + ": All hooks initialized for " + lpparam.packageName);
     }
 
-    private void initializeRuntimeHooks(XC_LoadPackage.LoadPackageParam lpparam) {
+    private void initializeRuntimeHooks(XC_LoadPackage.LoadPackageParam lpparam, Context context) {
         NativeIdentity.install(lpparam.classLoader);
         IdentitySurfaceHooks.hook(lpparam);
         initializePropertyHooks(lpparam);
@@ -187,7 +187,7 @@ public final class MainHook {
         }
 
         try {
-            LocaleHooks.hook(lpparam);
+            LocaleHooks.hook(lpparam, context);
             XposedBridge.log(TAG + ": LocaleHooks loaded");
         } catch (Exception exception) {
             XposedBridge.log(TAG + ": LocaleHooks failed: " + exception.getMessage());
@@ -325,7 +325,7 @@ public final class MainHook {
                 return ConfigManager.loadStartupCache(context,
                     snapshot -> ScopedHardwareRuntime.prepareStartup(context, snapshot));
             }, () -> {
-                if (ConfigManager.hasAssignedProfile()) initializeHooks(lpparam);
+                if (ConfigManager.hasAssignedProfile()) initializeHooks(lpparam, context);
             });
             hookCoordinator = new ApplicationHookCoordinator(this::canApplyConfig, task -> {
                 Handler handler = mainHandler;
@@ -400,6 +400,7 @@ public final class MainHook {
                 report.put("brand", Build.BRAND);
                 report.put("sdk", Build.VERSION.SDK_INT);
                 report.put("native_available", NativeIdentity.isAvailable());
+                report.put("profile_locale", ConfigManager.getLocaleTag());
                 report.put("generation", ScopedHardwareRuntime.current().generation);
                 Class<?> properties = Class.forName("android.os.SystemProperties");
                 java.lang.reflect.Method getter = properties.getDeclaredMethod("get", String.class);
@@ -423,7 +424,7 @@ public final class MainHook {
                     return;
                 }
                 if (ConfigManager.hasAssignedProfile()) {
-                    initializeHooks(lpparam);
+                    initializeHooks(lpparam, context);
                 }
                 String processName = lpparam.processName == null ? lpparam.packageName : lpparam.processName;
                 if (PROPERTY_HOOK_PROCESSES.contains(processName)) {

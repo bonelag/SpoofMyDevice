@@ -165,4 +165,49 @@ public class HardwareIdentityTest {
         assertEquals("mali", HardwareIdentity.graphicsDriverFor("ARM", "Mali-G715", "Tensor G3"));
         assertEquals("adreno", HardwareIdentity.graphicsDriverFor("Qualcomm", "Adreno 830", "SM8750"));
     }
+
+    @Test public void derivedMacRotatesWithDeviceIdentifiersAndStaysDeterministic() {
+        Map<String, String> first = pixel();
+        first.put("ANDROID_ID", "0123456789abcdef");
+        first.put("ro.serialno", "SERIAL00001");
+        Map<String, String> same = new LinkedHashMap<>(first);
+        Map<String, String> second = pixel();
+        second.put("ANDROID_ID", "fedcba9876543210");
+        second.put("ro.serialno", "SERIAL00002");
+
+        HardwareIdentity a = new HardwareIdentity(first, true);
+        HardwareIdentity b = new HardwareIdentity(same, true);
+        HardwareIdentity c = new HardwareIdentity(second, true);
+
+        assertEquals(a.macAddress("wifi"), b.macAddress("wifi"));
+        assertEquals(a.macAddress("bluetooth"), b.macAddress("bluetooth"));
+        assertNotEquals(a.macAddress("wifi"), c.macAddress("wifi"));
+        assertNotEquals(a.macAddress("bluetooth"), c.macAddress("bluetooth"));
+    }
+
+    @Test public void storagePathFilterAndProportionalBlockScalingStayConsistent() {
+        assertTrue(HardwareIdentity.isUserStoragePath("/data"));
+        assertTrue(HardwareIdentity.isUserStoragePath("/data/user/0/com.example/files"));
+        assertTrue(HardwareIdentity.isUserStoragePath("/storage/emulated/0"));
+        assertTrue(HardwareIdentity.isUserStoragePath("/sdcard/Download"));
+        assertTrue(HardwareIdentity.isUserStoragePath("/mnt/user/0/primary"));
+        assertFalse(HardwareIdentity.isUserStoragePath("/system/app"));
+        assertFalse(HardwareIdentity.isUserStoragePath("/vendor/lib64"));
+        assertFalse(HardwareIdentity.isUserStoragePath("/database/app.db"));
+        assertFalse(HardwareIdentity.isUserStoragePath("/proc/meminfo"));
+
+        long targetBytes = 256L * 1024 * 1024 * 1024;
+        long[] scaled = HardwareIdentity.scaleStorageBlocks(134_217_728L, 100_663_296L, 67_108_864L, 4096L, targetBytes);
+        assertNotNull(scaled);
+        assertEquals(67_108_864L, scaled[0]);
+        assertEquals(50_331_648L, scaled[1]);
+        assertEquals(33_554_432L, scaled[2]);
+        assertTrue(scaled[2] <= scaled[1] && scaled[1] <= scaled[0]);
+
+        long[] fallback = HardwareIdentity.scaleStorageBlocks(0L, 0L, 0L, 4096L, targetBytes);
+        assertNotNull(fallback);
+        assertEquals(67_108_864L, fallback[0]);
+        assertEquals(fallback[0] / 2, fallback[1]);
+        assertEquals(fallback[0] / 2, fallback[2]);
+    }
 }

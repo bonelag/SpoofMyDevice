@@ -130,36 +130,45 @@ public class BuildHooks {
         applyOrRestoreString(buildClass, "DISPLAY", ConfigManager.FIELD_BUILD_DISPLAY_ID, ConfigManager.getBuildDisplay());
         setStaticString(buildClass, "TAGS", ConfigManager.getBuildTags());
         setStaticString(buildClass, "TYPE", ConfigManager.getBuildType());
-        setStaticString(buildClass, "BOOTLOADER", ConfigManager.getBuildBootloader());
-        setStaticString(buildClass, "SERIAL", ConfigManager.getSerial());
-        setStaticStringArray(buildClass, "SUPPORTED_ABIS", splitAbis(ConfigManager.getCpuAbiList()));
-        setStaticStringArray(buildClass, "SUPPORTED_64_BIT_ABIS", splitAbis(ConfigManager.getCpuAbiList64()));
-        setStaticStringArray(buildClass, "SUPPORTED_32_BIT_ABIS", splitAbis(ConfigManager.getCpuAbiList32()));
-        setStaticString(buildClass, "CPU_ABI", ConfigManager.getCpuAbi());
-
-        String[] abi32 = splitAbis(ConfigManager.getCpuAbiList32());
-        if (abi32.length > 0) {
-            setStaticString(buildClass, "CPU_ABI2", abi32.length > 1 ? abi32[1] : abi32[0]);
+        applyOrRestoreString(buildClass, "BOOTLOADER", ConfigManager.FIELD_BOOTLOADER, ConfigManager.getBuildBootloader());
+        applyOrRestoreString(buildClass, "SERIAL", ConfigManager.FIELD_SERIAL_NUMBER, ConfigManager.getSerial());
+        String[] abiList = splitAbis(ConfigManager.getCpuAbiList());
+        applyOrRestoreStringArray(buildClass, "SUPPORTED_ABIS", ConfigManager.FIELD_CPU_ABI_LIST, abiList);
+        applyOrRestoreStringArray(buildClass, "SUPPORTED_64_BIT_ABIS", ConfigManager.FIELD_CPU_ABI_LIST_64, splitAbis(ConfigManager.getCpuAbiList64()));
+        applyOrRestoreStringArray(buildClass, "SUPPORTED_32_BIT_ABIS", ConfigManager.FIELD_CPU_ABI_LIST_32, splitAbis(ConfigManager.getCpuAbiList32()));
+        applyOrRestoreString(buildClass, "CPU_ABI", ConfigManager.FIELD_CPU_ABI, ConfigManager.getCpuAbi());
+        if (ConfigManager.isSpoofEnabled(ConfigManager.FIELD_CPU_ABI_LIST)) {
+            if (abiList.length > 1) {
+                setStaticString(buildClass, "CPU_ABI2", abiList[1]);
+            } else if (abiList.length == 1) {
+                setStaticString(buildClass, "CPU_ABI2", "");
+            }
+        } else {
+            restoreField(buildClass, "CPU_ABI2", ORIGINAL_BUILD_FIELDS);
         }
 
-        setStaticString(buildClass, "USER", ConfigManager.getBuildUser());
-        setStaticString(buildClass, "HOST", ConfigManager.getBuildHost());
-        setStaticLong(buildClass, "TIME", ConfigManager.getBuildTime());
-        setStaticString(buildClass, "RADIO", ConfigManager.getBaseband());
-        setStaticString(buildClass, "SKU", ConfigManager.getSku());
-        setStaticString(buildClass, "ODM_SKU", ConfigManager.getOdmSku());
-        setStaticString(buildClass, "SOC_MODEL", ConfigManager.getSocModel());
-        setStaticString(buildClass, "SOC_MANUFACTURER", ConfigManager.getSocManufacturer());
+        applyOrRestoreString(buildClass, "USER", ConfigManager.FIELD_BUILD_USER, ConfigManager.getBuildUser());
+        applyOrRestoreString(buildClass, "HOST", ConfigManager.FIELD_BUILD_HOST, ConfigManager.getBuildHost());
+        applyOrRestoreLong(buildClass, "TIME", ConfigManager.FIELD_BUILD_DATE_UTC, ConfigManager.getBuildTime());
+        applyOrRestoreString(buildClass, "RADIO", ConfigManager.FIELD_BASEBAND, ConfigManager.getBaseband());
+        applyOrRestoreString(buildClass, "SKU", ConfigManager.FIELD_MODEL, ConfigManager.getSku());
+        applyOrRestoreString(buildClass, "ODM_SKU", ConfigManager.FIELD_MODEL, ConfigManager.getOdmSku());
+        applyOrRestoreString(buildClass, "SOC_MODEL", ConfigManager.FIELD_SOC_MODEL, ConfigManager.getSocModel());
+        applyOrRestoreString(buildClass, "SOC_MANUFACTURER", ConfigManager.FIELD_SOC_MANUFACTURER, ConfigManager.getSocManufacturer());
     }
 
     private static void applyVersionFields(Class<?> versionClass) {
         applyOrRestoreVersionString(versionClass, "RELEASE", ConfigManager.FIELD_ANDROID_RELEASE, ConfigManager.getBuildVersionRelease());
         applyOrRestoreVersionString(versionClass, "RELEASE_OR_CODENAME", ConfigManager.FIELD_ANDROID_RELEASE, ConfigManager.getBuildVersionRelease());
+        applyOrRestoreVersionString(versionClass, "RELEASE_OR_PREVIEW_DISPLAY", ConfigManager.FIELD_ANDROID_RELEASE, ConfigManager.getBuildVersionRelease());
         applyOrRestoreVersionString(versionClass, "CODENAME", ConfigManager.FIELD_ANDROID_RELEASE, ConfigManager.getBuildVersionCodename());
         applyOrRestoreVersionString(versionClass, "INCREMENTAL", ConfigManager.FIELD_BUILD_INCREMENTAL, ConfigManager.getBuildVersionIncremental());
         applyOrRestoreVersionString(versionClass, "SECURITY_PATCH", ConfigManager.FIELD_SECURITY_PATCH, ConfigManager.getBuildVersionSecurityPatch());
-        applyOrRestoreVersionInt(versionClass, "SDK_INT", ConfigManager.FIELD_SDK, ConfigManager.getBuildVersionSdk());
-        applyOrRestoreVersionInt(versionClass, "DEVICE_INITIAL_SDK_INT", ConfigManager.FIELD_SDK, ConfigManager.getBuildVersionSdk());
+        int sdkInt = ConfigManager.getBuildVersionSdk();
+        applyOrRestoreVersionInt(versionClass, "SDK_INT", ConfigManager.FIELD_SDK, sdkInt);
+        applyOrRestoreVersionString(versionClass, "SDK", ConfigManager.FIELD_SDK,
+            String.valueOf(RuntimeSdkScope.active() ? ACTUAL_SDK : sdkInt));
+        applyOrRestoreVersionInt(versionClass, "DEVICE_INITIAL_SDK_INT", ConfigManager.FIELD_SDK, sdkInt);
     }
 
     private static void captureOriginalBuildFields(Class<?> buildClass) {
@@ -195,10 +204,12 @@ public class BuildHooks {
     private static void captureOriginalVersionFields(Class<?> versionClass) {
         captureField(versionClass, "RELEASE", ORIGINAL_VERSION_FIELDS);
         captureField(versionClass, "RELEASE_OR_CODENAME", ORIGINAL_VERSION_FIELDS);
+        captureField(versionClass, "RELEASE_OR_PREVIEW_DISPLAY", ORIGINAL_VERSION_FIELDS);
         captureField(versionClass, "CODENAME", ORIGINAL_VERSION_FIELDS);
         captureField(versionClass, "INCREMENTAL", ORIGINAL_VERSION_FIELDS);
         captureField(versionClass, "SECURITY_PATCH", ORIGINAL_VERSION_FIELDS);
         captureField(versionClass, "SDK_INT", ORIGINAL_VERSION_FIELDS);
+        captureField(versionClass, "SDK", ORIGINAL_VERSION_FIELDS);
         captureField(versionClass, "DEVICE_INITIAL_SDK_INT", ORIGINAL_VERSION_FIELDS);
     }
 
@@ -235,16 +246,34 @@ public class BuildHooks {
     private static void restoreVersionFields(Class<?> versionClass) {
         restoreField(versionClass, "RELEASE", ORIGINAL_VERSION_FIELDS);
         restoreField(versionClass, "RELEASE_OR_CODENAME", ORIGINAL_VERSION_FIELDS);
+        restoreField(versionClass, "RELEASE_OR_PREVIEW_DISPLAY", ORIGINAL_VERSION_FIELDS);
         restoreField(versionClass, "CODENAME", ORIGINAL_VERSION_FIELDS);
         restoreField(versionClass, "INCREMENTAL", ORIGINAL_VERSION_FIELDS);
         restoreField(versionClass, "SECURITY_PATCH", ORIGINAL_VERSION_FIELDS);
         restoreField(versionClass, "SDK_INT", ORIGINAL_VERSION_FIELDS);
+        restoreField(versionClass, "SDK", ORIGINAL_VERSION_FIELDS);
         restoreField(versionClass, "DEVICE_INITIAL_SDK_INT", ORIGINAL_VERSION_FIELDS);
     }
 
     private static void applyOrRestoreString(Class<?> targetClass, String fieldName, String toggleFieldId, String value) {
         if (ConfigManager.isSpoofEnabled(toggleFieldId)) {
             setStaticString(targetClass, fieldName, value);
+        } else {
+            restoreField(targetClass, fieldName, ORIGINAL_BUILD_FIELDS);
+        }
+    }
+
+    private static void applyOrRestoreStringArray(Class<?> targetClass, String fieldName, String toggleFieldId, String[] values) {
+        if (ConfigManager.isSpoofEnabled(toggleFieldId)) {
+            setStaticStringArray(targetClass, fieldName, values);
+        } else {
+            restoreField(targetClass, fieldName, ORIGINAL_BUILD_FIELDS);
+        }
+    }
+
+    private static void applyOrRestoreLong(Class<?> targetClass, String fieldName, String toggleFieldId, long value) {
+        if (ConfigManager.isSpoofEnabled(toggleFieldId)) {
+            setStaticLong(targetClass, fieldName, value);
         } else {
             restoreField(targetClass, fieldName, ORIGINAL_BUILD_FIELDS);
         }

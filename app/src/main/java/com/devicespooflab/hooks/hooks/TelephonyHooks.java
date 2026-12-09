@@ -26,7 +26,7 @@ public class TelephonyHooks {
     private static final int SYNTHETIC_SUBSCRIPTION_ID = 1;
     private static final int SYNTHETIC_SIM_SLOT_INDEX = 0;
     private static final Set<Object> SYNTHETIC_SUBSCRIPTION_INFOS =
-        Collections.newSetFromMap(new WeakHashMap<>());
+        Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
     public static void hook(XC_LoadPackage.LoadPackageParam lpparam) {
         Class<?> telephonyManager = XposedHelpers.findClassIfExists(
@@ -512,6 +512,10 @@ public class TelephonyHooks {
                     new XC_MethodHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
+                            if (!ConfigManager.shouldExposeTelephony()) {
+                                param.setResult("");
+                                return;
+                            }
                             String mccMnc = ConfigManager.getSystemProperty("gsm.operator.numeric", null);
                             if (mccMnc != null) {
                                 param.setResult(mccMnc);
@@ -526,6 +530,10 @@ public class TelephonyHooks {
                     new XC_MethodHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
+                            if (!ConfigManager.shouldExposeTelephony()) {
+                                param.setResult("");
+                                return;
+                            }
                             String operatorName = ConfigManager.getSystemProperty("gsm.operator.alpha", null);
                             if (operatorName != null) {
                                 param.setResult(operatorName);
@@ -540,6 +548,10 @@ public class TelephonyHooks {
                     new XC_MethodHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
+                            if (!ConfigManager.shouldExposeTelephony()) {
+                                param.setResult("");
+                                return;
+                            }
                             String simMccMnc = ConfigManager.getSystemProperty("gsm.sim.operator.numeric", null);
                             if (simMccMnc != null) {
                                 param.setResult(simMccMnc);
@@ -554,6 +566,10 @@ public class TelephonyHooks {
                     new XC_MethodHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
+                            if (!ConfigManager.shouldExposeTelephony()) {
+                                param.setResult("");
+                                return;
+                            }
                             String simOperatorName = ConfigManager.getSystemProperty("gsm.sim.operator.alpha", null);
                             if (simOperatorName != null) {
                                 param.setResult(simOperatorName);
@@ -563,31 +579,51 @@ public class TelephonyHooks {
         } catch (NoSuchMethodError ignored) {
         }
 
+        XC_MethodHook simCountryHook = new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (!ConfigManager.shouldExposeTelephony()) {
+                    param.setResult("");
+                    return;
+                }
+                String simCountry = ConfigManager.getSystemProperty("gsm.sim.operator.iso-country", null);
+                if (simCountry != null) {
+                    param.setResult(simCountry);
+                }
+            }
+        };
         try {
-            XposedHelpers.findAndHookMethod(telephonyManager, "getSimCountryIso",
-                    new XC_MethodHook() {
-                        @Override
-                        protected void afterHookedMethod(MethodHookParam param) {
-                            String simCountry = ConfigManager.getSystemProperty("gsm.sim.operator.iso-country", null);
-                            if (simCountry != null) {
-                                param.setResult(simCountry);
-                            }
-                        }
-                    });
+            XposedHelpers.findAndHookMethod(telephonyManager, "getSimCountryIso", simCountryHook);
+        } catch (NoSuchMethodError ignored) {
+        }
+        try {
+            XposedHelpers.findAndHookMethod(telephonyManager, "getSimCountryIso", int.class, simCountryHook);
         } catch (NoSuchMethodError ignored) {
         }
 
+        XC_MethodHook networkCountryHook = new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (!ConfigManager.shouldExposeTelephony()) {
+                    param.setResult("");
+                    return;
+                }
+                String networkCountry = firstNonBlank(
+                    ConfigManager.getSystemProperty("gsm.operator.iso-country", null),
+                    ConfigManager.getSystemProperty("gsm.sim.operator.iso-country", null),
+                    null
+                );
+                if (networkCountry != null) {
+                    param.setResult(networkCountry);
+                }
+            }
+        };
         try {
-            XposedHelpers.findAndHookMethod(telephonyManager, "getNetworkCountryIso",
-                    new XC_MethodHook() {
-                        @Override
-                        protected void afterHookedMethod(MethodHookParam param) {
-                            String networkCountry = ConfigManager.getSystemProperty("gsm.operator.iso-country", null);
-                            if (networkCountry != null) {
-                                param.setResult(networkCountry);
-                            }
-                        }
-                    });
+            XposedHelpers.findAndHookMethod(telephonyManager, "getNetworkCountryIso", networkCountryHook);
+        } catch (NoSuchMethodError ignored) {
+        }
+        try {
+            XposedHelpers.findAndHookMethod(telephonyManager, "getNetworkCountryIso", int.class, networkCountryHook);
         } catch (NoSuchMethodError ignored) {
         }
 
@@ -907,46 +943,78 @@ public class TelephonyHooks {
     }
 
     private static void hookSubscriptionInfo(Class<?> subscriptionInfoClass) {
-        hookSubscriptionInfoGetter(subscriptionInfoClass, "getSubscriptionId", () -> SYNTHETIC_SUBSCRIPTION_ID);
-        hookSubscriptionInfoGetter(subscriptionInfoClass, "getSimSlotIndex", () -> SYNTHETIC_SIM_SLOT_INDEX);
-        hookSubscriptionInfoGetter(subscriptionInfoClass, "getCarrierId", () -> 0);
-        hookSubscriptionInfoGetter(subscriptionInfoClass, "getDisplayName", () -> firstNonBlank(
+        hookSubscriptionInfoGetter(subscriptionInfoClass, "getSubscriptionId", true, () -> SYNTHETIC_SUBSCRIPTION_ID);
+        hookSubscriptionInfoGetter(subscriptionInfoClass, "getSimSlotIndex", true, () -> SYNTHETIC_SUBSCRIPTION_SIM_SLOT_INDEX());
+        hookSubscriptionInfoGetter(subscriptionInfoClass, "getCarrierId", true, () -> 0);
+        hookSubscriptionInfoGetter(subscriptionInfoClass, "getDisplayName", false, () -> firstNonBlank(
                 ConfigManager.getSystemProperty("gsm.sim.operator.alpha", null),
                 ConfigManager.getSystemProperty("gsm.operator.alpha", null),
-                "SIM 1"
-        ));
-        hookSubscriptionInfoGetter(subscriptionInfoClass, "getCarrierName", () -> firstNonBlank(
+                null
+        ), "SIM 1");
+        hookSubscriptionInfoGetter(subscriptionInfoClass, "getCarrierName", false, () -> firstNonBlank(
                 ConfigManager.getSystemProperty("gsm.sim.operator.alpha", null),
                 ConfigManager.getSystemProperty("gsm.operator.alpha", null),
-                "Carrier"
-        ));
-        hookSubscriptionInfoGetter(subscriptionInfoClass, "getNumber", () -> firstNonBlank(ConfigManager.getPhoneNumber(), ""));
-        hookSubscriptionInfoGetter(subscriptionInfoClass, "getDataRoaming", () -> 0);
-        hookSubscriptionInfoGetter(subscriptionInfoClass, "getMcc", TelephonyHooks::parseMcc);
-        hookSubscriptionInfoGetter(subscriptionInfoClass, "getMnc", TelephonyHooks::parseMnc);
-        hookSubscriptionInfoGetter(subscriptionInfoClass, "getMccString", TelephonyHooks::parseMccString);
-        hookSubscriptionInfoGetter(subscriptionInfoClass, "getMncString", TelephonyHooks::parseMncString);
-        hookSubscriptionInfoGetter(subscriptionInfoClass, "getCountryIso", () -> firstNonBlank(
+                null
+        ), "Carrier");
+        hookSubscriptionInfoGetter(subscriptionInfoClass, "getNumber", false, () -> firstNonBlank(ConfigManager.getPhoneNumber(), null), "");
+        hookSubscriptionInfoGetter(subscriptionInfoClass, "getDataRoaming", true, () -> 0);
+        hookSubscriptionInfoGetter(subscriptionInfoClass, "getMcc", false, () -> hasConfiguredNumericOperator() ? parseMcc() : null, 310);
+        hookSubscriptionInfoGetter(subscriptionInfoClass, "getMnc", false, () -> hasConfiguredNumericOperator() ? parseMnc() : null, 260);
+        hookSubscriptionInfoGetter(subscriptionInfoClass, "getMccString", false, () -> hasConfiguredNumericOperator() ? parseMccString() : null, "310");
+        hookSubscriptionInfoGetter(subscriptionInfoClass, "getMncString", false, () -> hasConfiguredNumericOperator() ? parseMncString() : null, "260");
+        hookSubscriptionInfoGetter(subscriptionInfoClass, "getCountryIso", false, () -> firstNonBlank(
                 ConfigManager.getSystemProperty("gsm.sim.operator.iso-country", null),
-                "us"
-        ));
-        hookSubscriptionInfoGetter(subscriptionInfoClass, "isEmbedded", () -> false);
-        hookSubscriptionInfoGetter(subscriptionInfoClass, "isOpportunistic", () -> false);
-        hookSubscriptionInfoGetter(subscriptionInfoClass, "getSubscriptionType", () -> 0);
-        hookSubscriptionInfoGetter(subscriptionInfoClass, "getCardId", () -> 0);
-        hookSubscriptionInfoGetter(subscriptionInfoClass, "getPortIndex", () -> 0);
-        hookSubscriptionInfoGetter(subscriptionInfoClass, "getUsageSetting", () -> 0);
-        hookSubscriptionInfoGetter(subscriptionInfoClass, "getIccId", () -> firstNonBlank(ConfigManager.getICCID(), ""));
+                null
+        ), "us");
+        hookSubscriptionInfoGetter(subscriptionInfoClass, "isEmbedded", true, () -> false);
+        hookSubscriptionInfoGetter(subscriptionInfoClass, "isOpportunistic", true, () -> false);
+        hookSubscriptionInfoGetter(subscriptionInfoClass, "getSubscriptionType", true, () -> 0);
+        hookSubscriptionInfoGetter(subscriptionInfoClass, "getCardId", true, () -> 0);
+        hookSubscriptionInfoGetter(subscriptionInfoClass, "getPortIndex", true, () -> 0);
+        hookSubscriptionInfoGetter(subscriptionInfoClass, "getUsageSetting", true, () -> 0);
+        hookSubscriptionInfoGetter(subscriptionInfoClass, "getIccId", false, () -> firstNonBlank(ConfigManager.getICCID(), null), "");
     }
 
-    private static void hookSubscriptionInfoGetter(Class<?> subscriptionInfoClass, String methodName, ValueProvider valueProvider) {
+    private static int SYNTHETIC_SUBSCRIPTION_SIM_SLOT_INDEX() {
+        return SYNTHETIC_SIM_SLOT_INDEX;
+    }
+
+    private static boolean hasConfiguredNumericOperator() {
+        String numeric = firstNonBlank(
+            ConfigManager.getSystemProperty("gsm.sim.operator.numeric", null),
+            ConfigManager.getSystemProperty("gsm.operator.numeric", null),
+            null
+        );
+        return numeric != null && numeric.length() >= 5;
+    }
+
+    private static void hookSubscriptionInfoGetter(
+        Class<?> subscriptionInfoClass, String methodName, boolean syntheticOnly, ValueProvider valueProvider
+    ) {
+        hookSubscriptionInfoGetter(subscriptionInfoClass, methodName, syntheticOnly, valueProvider, null);
+    }
+
+    private static void hookSubscriptionInfoGetter(
+        Class<?> subscriptionInfoClass, String methodName, boolean syntheticOnly,
+        ValueProvider valueProvider, Object syntheticFallback
+    ) {
         try {
             XposedHelpers.findAndHookMethod(subscriptionInfoClass, methodName,
                     new XC_MethodHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
-                            if (SYNTHETIC_SUBSCRIPTION_INFOS.contains(param.thisObject)) {
-                                param.setResult(valueProvider.get());
+                            boolean synthetic = SYNTHETIC_SUBSCRIPTION_INFOS.contains(param.thisObject);
+                            if (synthetic) {
+                                Object value = valueProvider.get();
+                                param.setResult(value != null ? value : syntheticFallback);
+                                return;
+                            }
+                            if (!syntheticOnly && ConfigManager.hasAssignedProfile()
+                                && ConfigManager.shouldExposeTelephony() && ConfigManager.shouldReportSimPresent()) {
+                                Object value = valueProvider.get();
+                                if (value != null) {
+                                    param.setResult(value);
+                                }
                             }
                         }
                     });
@@ -965,7 +1033,18 @@ public class TelephonyHooks {
             SYNTHETIC_SUBSCRIPTION_INFOS.add(instance);
             return instance;
         } catch (Throwable ignored) {
-            return null;
+            try {
+                Class<?> builderClass = Class.forName(
+                    "android.telephony.SubscriptionInfo$Builder", false, subscriptionInfoClass.getClassLoader());
+                Object builder = builderClass.getDeclaredConstructor().newInstance();
+                Object instance = builderClass.getMethod("build").invoke(builder);
+                if (instance != null) {
+                    SYNTHETIC_SUBSCRIPTION_INFOS.add(instance);
+                }
+                return instance;
+            } catch (Throwable unavailable) {
+                return null;
+            }
         }
     }
 
