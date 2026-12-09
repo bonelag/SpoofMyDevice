@@ -2,12 +2,14 @@ package com.devicespooflab.hooks;
 
 import android.app.Application;
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.os.Handler;
 import android.os.Looper;
 
 import com.devicespooflab.hooks.utils.ApplicationHookCoordinator;
 import com.devicespooflab.hooks.utils.HookSafetyPolicy;
 
+import java.io.File;
 import java.lang.reflect.Method;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -49,14 +51,23 @@ public final class ModuleEntry implements IXposedHookLoadPackage {
     static boolean isBootReady() {
         try {
             Method getter = BootPropertyReader.GETTER;
-            String completed = (String) XposedBridge.invokeOriginalMethod(getter, null,
-                new Object[]{"sys.boot_completed"});
-            String animation = (String) XposedBridge.invokeOriginalMethod(getter, null,
-                new Object[]{"init.svc.bootanim"});
-            return HookSafetyPolicy.isBootReady(completed, animation);
+            String completed = readOriginalProperty(getter, "sys.boot_completed");
+            String animation = readOriginalProperty(getter, "init.svc.bootanim");
+            String devComplete = readOriginalProperty(getter, "dev.bootcomplete");
+            String animExit = readOriginalProperty(getter, "service.bootanim.exit");
+            String shutdown = readOriginalProperty(getter, "sys.shutdown.requested");
+            String powerCtl = readOriginalProperty(getter, "sys.powerctl");
+            String surfaceFlinger = readOriginalProperty(getter, "init.svc.surfaceflinger");
+            return HookSafetyPolicy.isBootReady(completed, animation, devComplete, animExit,
+                shutdown, powerCtl, surfaceFlinger);
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    private static String readOriginalProperty(Method getter, String key) throws Throwable {
+        Object value = XposedBridge.invokeOriginalMethod(getter, null, new Object[]{key});
+        return value instanceof String ? (String) value : "";
     }
 
     private static final class LifecycleSession {
@@ -64,7 +75,7 @@ public final class ModuleEntry implements IXposedHookLoadPackage {
         private final ApplicationHookCoordinator coordinator;
         private final AtomicBoolean activationStarted = new AtomicBoolean();
         private final AtomicBoolean startupAttempted = new AtomicBoolean();
-        private volatile boolean startupReady;
+        private volatile boolean startupFailed;
         private volatile Throwable startupFailure;
         private Handler handler;
         private Application application;
@@ -79,34 +90,36 @@ public final class ModuleEntry implements IXposedHookLoadPackage {
 
         private void register() {
             try {
-                XC_MethodHook startup = new XC_MethodHook() {
-                    @Override protected void beforeHookedMethod(MethodHookParam param) {
-                        if (!"newApplication".equals(param.method.getName())) return;
-                        for (Object argument : param.args) {
-                            if (argument instanceof Context) {
-                                prepareRuntime((Context) argument, param);
-                                return;
+                if (!MODULE_PACKAGE.equals(lpparam.packageName)) {
+                    XC_MethodHook startup = new XC_MethodHook() {
+                        @Override protected void beforeHookedMethod(MethodHookParam param) {
+                            if (!"newApplication".equals(param.method.getName())) return;
+                            for (Object argument : param.args) {
+                                if (argument instanceof Context) {
+                                    prepareRuntime((Context) argument, param);
+                                    return;
+                                }
                             }
                         }
+                        @Override protected void afterHookedMethod(MethodHookParam param) {
+                            if ("createAppContext".equals(param.method.getName()) && !param.hasThrowable()
+                                && param.getResult() instanceof Context) prepareRuntime((Context) param.getResult(), param);
+                        }
+                    };
+                    // These are platform factories, never target-package/private cache classes.
+                    // No identity class is resolved while LSPosed constructs this bootstrap.
+                    Class<?> contextImpl = XposedHelpers.findClassIfExists("android.app.ContextImpl", lpparam.classLoader);
+                    if (contextImpl != null) {
+                        for (Method method : contextImpl.getDeclaredMethods()) {
+                            if (method.getName().equals("createAppContext")
+                                && Context.class.isAssignableFrom(method.getReturnType())) XposedBridge.hookMethod(method, startup);
+                        }
                     }
-                    @Override protected void afterHookedMethod(MethodHookParam param) {
-                        if ("createAppContext".equals(param.method.getName()) && !param.hasThrowable()
-                            && param.getResult() instanceof Context) prepareRuntime((Context) param.getResult(), param);
-                    }
-                };
-                // These are platform factories, never target-package/private cache classes.
-                // No identity class is resolved while LSPosed constructs this bootstrap.
-                Class<?> contextImpl = XposedHelpers.findClassIfExists("android.app.ContextImpl", lpparam.classLoader);
-                if (contextImpl != null) {
-                    for (Method method : contextImpl.getDeclaredMethods()) {
-                        if (method.getName().equals("createAppContext")
-                            && Context.class.isAssignableFrom(method.getReturnType())) XposedBridge.hookMethod(method, startup);
-                    }
-                }
-                Class<?> instrumentation = XposedHelpers.findClass("android.app.Instrumentation", lpparam.classLoader);
-                for (Method method : instrumentation.getDeclaredMethods()) {
-                    if (method.getName().equals("newApplication") && method.getReturnType() == Application.class) {
-                        XposedBridge.hookMethod(method, startup);
+                    Class<?> instrumentation = XposedHelpers.findClass("android.app.Instrumentation", lpparam.classLoader);
+                    for (Method method : instrumentation.getDeclaredMethods()) {
+                        if (method.getName().equals("newApplication") && method.getReturnType() == Application.class) {
+                            XposedBridge.hookMethod(method, startup);
+                        }
                     }
                 }
                 XposedHelpers.findAndHookMethod("android.app.Application", lpparam.classLoader,
@@ -158,12 +171,21 @@ public final class ModuleEntry implements IXposedHookLoadPackage {
         private void prepareRuntime(Context supplied, XC_MethodHook.MethodHookParam param) {
             if (MODULE_PACKAGE.equals(lpparam.packageName) || application != null
                 || !isEligibleApplication(lpparam) || !isBootReady()) return;
-            Looper main = Looper.getMainLooper();
-            if (supplied == null || !HookSafetyPolicy.matchesApplicationContext(lpparam.packageName,
-                supplied.getPackageName(), supplied.getApplicationInfo().uid, android.os.Process.myUid(),
-                main != null && Looper.myLooper() == main)) return;
+            Looper main;
+            try {
+                main = Looper.getMainLooper();
+                if (supplied == null || supplied.isDeviceProtectedStorage()) return;
+                ApplicationInfo info = supplied.getApplicationInfo();
+                if (info == null || info.dataDir == null || !new File(info.dataDir).isDirectory()) return;
+                if (!HookSafetyPolicy.matchesApplicationContext(lpparam.packageName,
+                    supplied.getPackageName(), info.uid, android.os.Process.myUid(),
+                    main != null && Looper.myLooper() == main)) return;
+            } catch (Throwable ignored) {
+                return;
+            }
             if (!startupAttempted.compareAndSet(false, true)) {
-                if (!startupReady) param.setThrowable(new IllegalStateException(
+                // Only fail after a completed startup failure; never fail on same-thread reentry.
+                if (startupFailed && isBootReady()) param.setThrowable(new IllegalStateException(
                     "SpoofMyDevice startup preparation did not complete", startupFailure));
                 return;
             }
@@ -175,14 +197,15 @@ public final class ModuleEntry implements IXposedHookLoadPackage {
                 Object ready = runtime.getMethod("initializeBeforeApplicationCreated",
                     XC_LoadPackage.LoadPackageParam.class, Context.class).invoke(null, lpparam, supplied);
                 if (!Boolean.TRUE.equals(ready)) throw new IllegalStateException("Local startup identity unavailable");
-                startupReady = true;
             } catch (Throwable error) {
                 startupFailure = error;
+                startupFailed = true;
                 XposedBridge.log(TAG + ": Complete startup identity failed for " + lpparam.packageName + ": " + error);
-                // Only the validated third-party app fails; never expose a partial/late
-                // identity and never restart or initialize a protected process.
-                param.setThrowable(new IllegalStateException(
-                    "SpoofMyDevice startup configuration unavailable; save the profile and reopen this app", error));
+                // Only fail a validated third-party app when the device is still fully booted.
+                if (isBootReady()) {
+                    param.setThrowable(new IllegalStateException(
+                        "SpoofMyDevice startup configuration unavailable; save the profile and reopen this app", error));
+                }
             }
         }
 

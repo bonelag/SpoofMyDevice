@@ -3,6 +3,7 @@ package com.devicespooflab.hooks.utils;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -76,14 +77,22 @@ public final class IdentityFileCache {
         try {
             Files.write(temporary, content);
             temporary.toFile().setReadable(true, false);
-            Files.move(temporary, target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            try {
+                Files.move(temporary, target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException unsupported) {
+                Files.move(temporary, target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
         } finally {
             Files.deleteIfExists(temporary);
         }
     }
 
     private static void makeDirectory(File directory) throws IOException {
-        if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Virtual identity directory creation failed");
+        if (directory == null) throw new IOException("Virtual identity directory missing");
+        // Re-check isDirectory() because another process of the same app can create it concurrently.
+        if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory()) {
+            throw new IOException("Virtual identity directory creation failed");
+        }
     }
 
     private static void addParents(Map<String, String> paths, File base, String path) {

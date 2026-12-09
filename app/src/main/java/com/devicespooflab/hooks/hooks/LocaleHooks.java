@@ -88,10 +88,15 @@ public final class LocaleHooks {
         XC_MethodHook hook = new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
-                Context context = (Context) param.thisObject;
-                if (context instanceof ContextWrapper && ((ContextWrapper) context).getBaseContext() == null) return;
-                if (param.getResult() instanceof Resources && lpparam.packageName.equals(context.getPackageName())) {
-                    applyResourcesLocale((Resources) param.getResult());
+                try {
+                    Context context = (Context) param.thisObject;
+                    if (context == null) return;
+                    if (context instanceof ContextWrapper && ((ContextWrapper) context).getBaseContext() == null) return;
+                    if (param.getResult() instanceof Resources && lpparam.packageName.equals(context.getPackageName())) {
+                        applyResourcesLocale((Resources) param.getResult());
+                    }
+                } catch (Throwable error) {
+                    logResourceFailure(error);
                 }
             }
         };
@@ -105,10 +110,11 @@ public final class LocaleHooks {
     }
 
     private static void applyContextLocale(Context context, String packageName) {
-        if (context == null || !packageName.equals(context.getPackageName())) return;
+        if (context == null) return;
         try {
+            if (!packageName.equals(context.getPackageName())) return;
             applyResourcesLocale(context.getResources());
-        } catch (RuntimeException | LinkageError error) {
+        } catch (Throwable error) {
             logResourceFailure(error);
         }
     }
@@ -123,7 +129,7 @@ public final class LocaleHooks {
             current = resources.getConfiguration();
             LocaleList locales = current.getLocales();
             if (locales.size() == 1 && locale.equals(locales.get(0))) return;
-        } catch (RuntimeException | LinkageError error) {
+        } catch (Throwable error) {
             logResourceFailure(error);
             return;
         }
@@ -135,7 +141,7 @@ public final class LocaleHooks {
             localized.setLocale(locale);
             // Update resource selection as well as the locale reported by configuration getters.
             resources.updateConfiguration(localized, null);
-        } catch (RuntimeException | LinkageError error) {
+        } catch (Throwable error) {
             logResourceFailure(error);
         } finally {
             UPDATING_RESOURCES.remove();

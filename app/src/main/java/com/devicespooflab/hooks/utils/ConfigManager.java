@@ -137,9 +137,9 @@ public class ConfigManager {
         });
     }
 
-    /** Local-only startup preparation: no preferences, provider, Binder or partial publication. */
+    /** Local-only startup preparation: no preferences XML load, provider, or partial publication. */
     public static boolean loadStartupCache(Context context, java.util.function.Consumer<RuntimeConfigStore.Snapshot> prepare) {
-        return STORE.reloadForStartup(() -> runtimeCompatible(readFromDirectFiles(targetPackageName, true)), prepare);
+        return STORE.reloadForStartup(() -> runtimeCompatible(readFromDirectFiles(targetPackageName, true, true)), prepare);
     }
 
     private static RuntimeConfigStore.Snapshot runtimeCompatible(RuntimeConfigStore.Snapshot next) {
@@ -167,7 +167,7 @@ public class ConfigManager {
         boolean allowDefault = !isSystemPackage(packageName);
         // All transports run on the worker, even XSharedPreferences constructors/getters.
         try {
-            RuntimeConfigStore.Snapshot configFromDisk = readFromDirectFiles(packageName, allowDefault);
+            RuntimeConfigStore.Snapshot configFromDisk = readFromDirectFiles(packageName, allowDefault, false);
             if (configFromDisk != null) {
                 return configFromDisk;
             }
@@ -237,8 +237,8 @@ public class ConfigManager {
         return result;
     }
 
-    private static RuntimeConfigStore.Snapshot readFromDirectFiles(String packageName, boolean allowDefault) {
-        File sharedDirectory = SharedProfileLocation.directory();
+    private static RuntimeConfigStore.Snapshot readFromDirectFiles(String packageName, boolean allowDefault, boolean startup) {
+        File sharedDirectory = startup ? SharedProfileLocation.directoryForStartup() : SharedProfileLocation.directory();
         String sharedPath = sharedDirectory == null ? "" : new File(sharedDirectory, "app_profiles.json").getAbsolutePath();
         String[] paths = new String[]{
             sharedPath,
@@ -247,19 +247,27 @@ public class ConfigManager {
             "/data/user_de/0/com.spoofmydevice/files/app_profiles.json",
             "/data/local/tmp/spoofmydevice/app_profiles.json"
         };
-        for (String path : paths) {
+        for (int index = 0; index < paths.length; index++) {
+            String path = paths[index];
+            if (path == null || path.isEmpty()) continue;
             try {
                 File file = new File(path);
                 if (file.isFile() && file.canRead() && file.length() <= MAX_PROFILE_BYTES) {
-                    {
-                        byte[] bytes = LockedProfileStateFile.read(file, MAX_PROFILE_BYTES);
-                        RuntimeConfigStore.Snapshot parsed = ProfileConfigResolver.resolveJson(
-                            new String(bytes, StandardCharsets.UTF_8), packageName, allowDefault
-                        );
-                        if (parsed != null) {
-                            XposedBridge.log("SpoofMyDevice: Loaded profile state from " + path + " for " + packageName);
-                            return parsed;
-                        }
+                    byte[] bytes;
+                    try {
+                        bytes = LockedProfileStateFile.read(file, MAX_PROFILE_BYTES);
+                    } catch (Throwable lockError) {
+                        // Atomically replaced files (all paths except legacy /data/local/tmp in-place mirror)
+                        // remain complete even if SELinux denies fcntl file locking on read-only handles.
+                        if (index == paths.length - 1) throw lockError;
+                        bytes = readBoundedPlainFile(file, MAX_PROFILE_BYTES);
+                    }
+                    RuntimeConfigStore.Snapshot parsed = ProfileConfigResolver.resolveJson(
+                        new String(bytes, StandardCharsets.UTF_8), packageName, allowDefault
+                    );
+                    if (parsed != null) {
+                        XposedBridge.log("SpoofMyDevice: Loaded profile state from " + path + " for " + packageName);
+                        return parsed;
                     }
                 }
             } catch (Throwable t) {
@@ -267,6 +275,21 @@ public class ConfigManager {
             }
         }
         return null;
+    }
+
+    private static byte[] readBoundedPlainFile(File file, int maximumBytes) throws java.io.IOException {
+        try (FileInputStream input = new FileInputStream(file);
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            int total = 0;
+            int read;
+            while ((read = input.read(buffer)) >= 0) {
+                total += read;
+                if (total > maximumBytes) throw new java.io.IOException("Profile state exceeds size limit");
+                output.write(buffer, 0, read);
+            }
+            return output.toByteArray();
+        }
     }
 
     public static boolean isSystemPackage(String packageName) {

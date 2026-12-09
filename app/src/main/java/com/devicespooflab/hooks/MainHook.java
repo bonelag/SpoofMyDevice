@@ -83,6 +83,7 @@ public final class MainHook {
         XC_LoadPackage.LoadPackageParam lpparam, Context context
     ) {
         if (!isEligibleApplication(lpparam) || !isBootReady() || context == null
+            || context.getApplicationInfo() == null
             || MODULE_PACKAGE.equals(lpparam.packageName)
             || !HookSafetyPolicy.matchesApplicationContext(lpparam.packageName, context.getPackageName(),
                 context.getApplicationInfo().uid, android.os.Process.myUid(),
@@ -142,22 +143,22 @@ public final class MainHook {
         try {
             SystemPropertiesHooks.hook(lpparam);
             XposedBridge.log(TAG + ": SystemPropertiesHooks loaded");
-        } catch (Exception exception) {
-            XposedBridge.log(TAG + ": SystemPropertiesHooks failed: " + exception.getMessage());
+        } catch (Throwable throwable) {
+            XposedBridge.log(TAG + ": SystemPropertiesHooks failed: " + throwable.getMessage());
         }
 
         try {
             VendorSystemPropertiesHooks.hook(lpparam);
             XposedBridge.log(TAG + ": VendorSystemPropertiesHooks loaded");
-        } catch (Exception exception) {
-            XposedBridge.log(TAG + ": VendorSystemPropertiesHooks failed: " + exception.getMessage());
+        } catch (Throwable throwable) {
+            XposedBridge.log(TAG + ": VendorSystemPropertiesHooks failed: " + throwable.getMessage());
         }
 
         try {
             JavaSystemPropertyHooks.hook(lpparam);
             XposedBridge.log(TAG + ": JavaSystemPropertyHooks loaded");
-        } catch (Exception exception) {
-            XposedBridge.log(TAG + ": JavaSystemPropertyHooks failed: " + exception.getMessage());
+        } catch (Throwable throwable) {
+            XposedBridge.log(TAG + ": JavaSystemPropertyHooks failed: " + throwable.getMessage());
         }
     }
 
@@ -175,101 +176,106 @@ public final class MainHook {
     }
 
     private void initializeRuntimeHooks(XC_LoadPackage.LoadPackageParam lpparam, Context context) {
-        NativeIdentity.install(lpparam.classLoader);
-        IdentitySurfaceHooks.hook(lpparam);
+        String nativeLibDir = lpparam.appInfo == null ? null : lpparam.appInfo.nativeLibraryDir;
+        NativeIdentity.install(lpparam.classLoader, nativeLibDir);
+        try {
+            IdentitySurfaceHooks.hook(lpparam);
+        } catch (Throwable throwable) {
+            XposedBridge.log(TAG + ": IdentitySurfaceHooks failed: " + throwable.getMessage());
+        }
         initializePropertyHooks(lpparam);
 
         try {
             GetPropHooks.hook(lpparam);
             XposedBridge.log(TAG + ": GetPropHooks loaded");
-        } catch (Exception exception) {
-            XposedBridge.log(TAG + ": GetPropHooks failed: " + exception.getMessage());
+        } catch (Throwable throwable) {
+            XposedBridge.log(TAG + ": GetPropHooks failed: " + throwable.getMessage());
         }
 
         try {
             LocaleHooks.hook(lpparam, context);
             XposedBridge.log(TAG + ": LocaleHooks loaded");
-        } catch (Exception exception) {
-            XposedBridge.log(TAG + ": LocaleHooks failed: " + exception.getMessage());
+        } catch (Throwable throwable) {
+            XposedBridge.log(TAG + ": LocaleHooks failed: " + throwable.getMessage());
         }
 
         try {
             HardwareHooks.hook(lpparam);
             XposedBridge.log(TAG + ": HardwareHooks loaded");
-        } catch (Exception exception) {
-            XposedBridge.log(TAG + ": HardwareHooks failed: " + exception.getMessage());
+        } catch (Throwable throwable) {
+            XposedBridge.log(TAG + ": HardwareHooks failed: " + throwable.getMessage());
         }
 
         try {
             OpenGLHooks.hook(lpparam);
             XposedBridge.log(TAG + ": OpenGLHooks loaded");
-        } catch (Exception exception) {
-            XposedBridge.log(TAG + ": OpenGLHooks failed: " + exception.getMessage());
+        } catch (Throwable throwable) {
+            XposedBridge.log(TAG + ": OpenGLHooks failed: " + throwable.getMessage());
         }
 
         try {
             DisplayHooks.hook(lpparam);
             XposedBridge.log(TAG + ": DisplayHooks loaded");
-        } catch (Exception exception) {
-            XposedBridge.log(TAG + ": DisplayHooks failed: " + exception.getMessage());
+        } catch (Throwable throwable) {
+            XposedBridge.log(TAG + ": DisplayHooks failed: " + throwable.getMessage());
         }
 
         try {
             EmulatorDetectionHooks.hook(lpparam);
             XposedBridge.log(TAG + ": EmulatorDetectionHooks loaded");
-        } catch (Exception exception) {
-            XposedBridge.log(TAG + ": EmulatorDetectionHooks failed: " + exception.getMessage());
+        } catch (Throwable throwable) {
+            XposedBridge.log(TAG + ": EmulatorDetectionHooks failed: " + throwable.getMessage());
         }
 
         try {
             TelephonyHooks.hook(lpparam);
             XposedBridge.log(TAG + ": TelephonyHooks loaded");
-        } catch (Exception exception) {
-            XposedBridge.log(TAG + ": TelephonyHooks failed: " + exception.getMessage());
+        } catch (Throwable throwable) {
+            XposedBridge.log(TAG + ": TelephonyHooks failed: " + throwable.getMessage());
         }
 
         try {
             SettingsHooks.hook(lpparam);
             XposedBridge.log(TAG + ": SettingsHooks loaded");
-        } catch (Exception exception) {
-            XposedBridge.log(TAG + ": SettingsHooks failed: " + exception.getMessage());
+        } catch (Throwable throwable) {
+            XposedBridge.log(TAG + ": SettingsHooks failed: " + throwable.getMessage());
         }
 
         try {
             AdvertisingIdHooks.hook(lpparam);
             XposedBridge.log(TAG + ": AdvertisingIdHooks loaded");
-        } catch (Exception exception) {
-            XposedBridge.log(TAG + ": AdvertisingIdHooks failed: " + exception.getMessage());
+        } catch (Throwable throwable) {
+            XposedBridge.log(TAG + ": AdvertisingIdHooks failed: " + throwable.getMessage());
         }
 
         if (REAL_SDK_INT >= 30) {
             try {
                 AppSetIdHooks.hook(lpparam);
                 XposedBridge.log(TAG + ": AppSetIdHooks loaded");
-            } catch (Exception exception) {
-                XposedBridge.log(TAG + ": AppSetIdHooks failed: " + exception.getMessage());
+            } catch (Throwable throwable) {
+                XposedBridge.log(TAG + ": AppSetIdHooks failed: " + throwable.getMessage());
             }
         }
 
         try {
             MediaDrmHooks.hook(lpparam);
             XposedBridge.log(TAG + ": MediaDrmHooks loaded");
-        } catch (Exception exception) {
-            XposedBridge.log(TAG + ": MediaDrmHooks failed: " + exception.getMessage());
+        } catch (Throwable throwable) {
+            XposedBridge.log(TAG + ": MediaDrmHooks failed: " + throwable.getMessage());
         }
 
         try {
             WebViewHooks.hook(lpparam);
             XposedBridge.log(TAG + ": WebViewHooks loaded");
-        } catch (Exception exception) {
-            XposedBridge.log(TAG + ": WebViewHooks failed: " + exception.getMessage());
+        } catch (Throwable throwable) {
+            XposedBridge.log(TAG + ": WebViewHooks failed: " + throwable.getMessage());
         }
 
         try {
             PackageManagerHooks.hook(lpparam);
             XposedBridge.log(TAG + ": PackageManagerHooks loaded");
-        } catch (Exception exception) {
-            XposedBridge.log(TAG + ": PackageManagerHooks failed: " + exception.getMessage());
+        } catch (Throwable throwable) {
+            XposedBridge.log(TAG + ": PackageManagerHooks failed: " + throwable.getMessage());
         }
 
     }
@@ -391,6 +397,8 @@ public final class MainHook {
 
         private void recordStartupIdentity() {
             try {
+                if (context == null || context.getApplicationInfo() == null
+                    || context.getApplicationInfo().dataDir == null) return;
                 JSONObject report = new JSONObject();
                 report.put("phase", "before-application-construction");
                 report.put("package", lpparam.packageName);
@@ -406,15 +414,22 @@ public final class MainHook {
                 java.lang.reflect.Method getter = properties.getDeclaredMethod("get", String.class);
                 report.put("marketing_name", getter.invoke(null, "ro.product.nickname"));
                 report.put("soc_manufacturer", getter.invoke(null, "ro.soc.manufacturer"));
-                AtomicProfileStateWriter.write(new File(context.getApplicationInfo().dataDir, "cache/smd_startup_report.json"),
-                    report.toString(2), false);
+                final File target = new File(context.getApplicationInfo().dataDir, "cache/smd_startup_report.json");
+                final String payload = report.toString(2);
+                // Keep fsync/file writes off the main thread during application construction.
+                ConfigWorker.EXECUTOR.execute(() -> {
+                    try {
+                        AtomicProfileStateWriter.write(target, payload, false);
+                    } catch (Throwable ignored) {
+                    }
+                });
             } catch (Throwable error) {
                 XposedBridge.log(TAG + ": Startup identity report unavailable: " + error);
             }
         }
 
         private void applyCurrentConfig() {
-            if (!canApplyConfig()) return;
+            if (!canApplyConfig() || MODULE_PACKAGE.equals(lpparam.packageName)) return;
             try {
                 if (identityEpoch.accept(ConfigManager.currentProperties())) {
                     // Arbitrary Application/static/native caches need a fresh process.

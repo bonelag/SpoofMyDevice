@@ -136,8 +136,10 @@ bool contains_icase(std::string_view haystack, std::string_view lower_needle) no
     return false;
 }
 bool runtime_property(std::string_view key) noexcept {
-    return begins(key, "init.svc.") || begins(key, "sys.boot") || key == "dev.bootcomplete"
-        || key == "service.bootanim.exit" || key == "sys.shutdown.requested" || key == "sys.powerctl";
+    return begins(key, "init.svc.") || begins(key, "sys.boot") || begins(key, "sys.user.")
+        || begins(key, "vold.") || begins(key, "ctl.")
+        || key == "dev.bootcomplete" || key == "service.bootanim.exit"
+        || key == "sys.shutdown.requested" || key == "sys.powerctl";
 }
 const std::string *get(const State &snapshot, std::string_view key) {
     auto item = snapshot.properties.find(key);
@@ -469,7 +471,7 @@ int proxy_statfs(const char *path, struct statfs *data) {
     SHADOWHOOK_STACK_SCOPE();
     if (!call.primary()) return SHADOWHOOK_CALL_PREV(proxy_statfs, path, data);
     int result = SHADOWHOOK_CALL_PREV(proxy_statfs, path, data);
-    if (result == 0 && data != nullptr && eligible() && smd::is_user_storage_path(path)) {
+    if (result == 0 && data != nullptr && data->f_bsize > 0 && eligible() && smd::is_user_storage_path(path)) {
         auto snapshot = state();
         patch_storage_stat(data, static_cast<uint64_t>(data->f_bsize), *snapshot);
     }
@@ -480,7 +482,7 @@ int proxy_statfs64(const char *path, struct statfs64 *data) {
     SHADOWHOOK_STACK_SCOPE();
     if (!call.primary()) return SHADOWHOOK_CALL_PREV(proxy_statfs64, path, data);
     int result = SHADOWHOOK_CALL_PREV(proxy_statfs64, path, data);
-    if (result == 0 && data != nullptr && eligible() && smd::is_user_storage_path(path)) {
+    if (result == 0 && data != nullptr && data->f_bsize > 0 && eligible() && smd::is_user_storage_path(path)) {
         auto snapshot = state();
         patch_storage_stat(data, static_cast<uint64_t>(data->f_bsize), *snapshot);
     }
@@ -492,9 +494,12 @@ int proxy_statvfs(const char *path, struct statvfs *data) {
     if (!call.primary()) return SHADOWHOOK_CALL_PREV(proxy_statvfs, path, data);
     int result = SHADOWHOOK_CALL_PREV(proxy_statvfs, path, data);
     if (result == 0 && data != nullptr && eligible() && smd::is_user_storage_path(path)) {
-        auto snapshot = state();
-        uint64_t unit = data->f_frsize != 0 ? static_cast<uint64_t>(data->f_frsize) : static_cast<uint64_t>(data->f_bsize);
-        patch_storage_stat(data, unit, *snapshot);
+        uint64_t unit = data->f_frsize > 0 ? static_cast<uint64_t>(data->f_frsize)
+            : (data->f_bsize > 0 ? static_cast<uint64_t>(data->f_bsize) : 0);
+        if (unit > 0) {
+            auto snapshot = state();
+            patch_storage_stat(data, unit, *snapshot);
+        }
     }
     return result;
 }
@@ -504,9 +509,12 @@ int proxy_statvfs64(const char *path, struct statvfs64 *data) {
     if (!call.primary()) return SHADOWHOOK_CALL_PREV(proxy_statvfs64, path, data);
     int result = SHADOWHOOK_CALL_PREV(proxy_statvfs64, path, data);
     if (result == 0 && data != nullptr && eligible() && smd::is_user_storage_path(path)) {
-        auto snapshot = state();
-        uint64_t unit = data->f_frsize != 0 ? static_cast<uint64_t>(data->f_frsize) : static_cast<uint64_t>(data->f_bsize);
-        patch_storage_stat(data, unit, *snapshot);
+        uint64_t unit = data->f_frsize > 0 ? static_cast<uint64_t>(data->f_frsize)
+            : (data->f_bsize > 0 ? static_cast<uint64_t>(data->f_bsize) : 0);
+        if (unit > 0) {
+            auto snapshot = state();
+            patch_storage_stat(data, unit, *snapshot);
+        }
     }
     return result;
 }

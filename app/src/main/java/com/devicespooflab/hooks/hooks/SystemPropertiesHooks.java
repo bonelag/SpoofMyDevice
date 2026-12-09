@@ -28,7 +28,7 @@ public class SystemPropertiesHooks {
             if (lpparam.classLoader != null) {
                 hookSystemProperties(lpparam.classLoader, lpparam.packageName);
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             XposedBridge.log(TAG + ": Failed to hook SystemProperties: " + e.getMessage());
         }
     }
@@ -60,7 +60,7 @@ public class SystemPropertiesHooks {
                         }
                     }
                 });
-        } catch (Exception e) {
+        } catch (Throwable e) {
             XposedBridge.log(TAG + ": Failed to hook get(String): " + e.getMessage());
         }
 
@@ -84,7 +84,7 @@ public class SystemPropertiesHooks {
                         }
                     }
                 });
-        } catch (Exception e) {
+        } catch (Throwable e) {
             XposedBridge.log(TAG + ": Failed to hook get(String, String): " + e.getMessage());
         }
 
@@ -113,7 +113,7 @@ public class SystemPropertiesHooks {
                         }
                     }
                 });
-        } catch (Exception e) {
+        } catch (Throwable e) {
             XposedBridge.log(TAG + ": Failed to hook getInt(String, int): " + e.getMessage());
         }
 
@@ -140,7 +140,7 @@ public class SystemPropertiesHooks {
                         }
                     }
                 });
-        } catch (Exception e) {
+        } catch (Throwable e) {
             XposedBridge.log(TAG + ": Failed to hook getBoolean(String, boolean): " + e.getMessage());
         }
 
@@ -169,7 +169,7 @@ public class SystemPropertiesHooks {
                         }
                     }
                 });
-        } catch (Exception e) {
+        } catch (Throwable e) {
             XposedBridge.log(TAG + ": Failed to hook getLong(String, long): " + e.getMessage());
         }
     }

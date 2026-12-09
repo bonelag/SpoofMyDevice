@@ -92,7 +92,7 @@ public final class ScopedHardwareRuntime {
             // either sees this view or is followed by nativePublish, never a permanently empty table.
             view = next;
             NativeIdentity.publish(next.properties, next.paths);
-        } catch (Exception error) {
+        } catch (Throwable error) {
             // A failed preparation must not leave virtual paths from a previous identity active.
             view = new View(Collections.emptyMap(), Collections.emptyMap(), "unavailable", "");
             NativeIdentity.publish(view.properties, view.paths);
@@ -102,6 +102,10 @@ public final class ScopedHardwareRuntime {
 
     /** Startup cannot continue with assigned Build values but an unavailable hardware view. */
     public static void prepareStartup(Context context, RuntimeConfigStore.Snapshot snapshot) {
+        if (context == null || context.getApplicationInfo() == null || context.getApplicationInfo().dataDir == null) {
+            if (!snapshot.hasAssignedProfile()) return;
+            throw new IllegalStateException("Application data directory unavailable");
+        }
         // The validated ContextImpl already carries ApplicationInfo. Avoid getCacheDir's
         // optional storage-service fixup while Android is constructing the application.
         File cacheRoot = new File(context.getApplicationInfo().dataDir, "cache");
@@ -110,7 +114,8 @@ public final class ScopedHardwareRuntime {
         try {
             String expected = digest(IdentityFileCache.FORMAT_VERSION + "\n" + snapshot.properties);
             if (!expected.equals(view.generation)) throw new IllegalStateException("Complete startup hardware view unavailable");
-        } catch (Exception error) {
+        } catch (Throwable error) {
+            if (error instanceof IllegalStateException) throw (IllegalStateException) error;
             throw new IllegalStateException("Unable to prepare complete startup identity", error);
         }
     }

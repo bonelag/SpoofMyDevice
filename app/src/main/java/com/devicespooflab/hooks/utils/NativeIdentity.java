@@ -12,10 +12,14 @@ public final class NativeIdentity {
     private NativeIdentity() { }
 
     public static synchronized void install(ClassLoader hostLoader) {
+        install(hostLoader, null);
+    }
+
+    public static synchronized void install(ClassLoader hostLoader, String nativeLibraryDir) {
         if (attempted) return;
         attempted = true;
         try {
-            if (NativeRuntimeConflictPolicy.hasHostShadowHook(hostLoader, NativeIdentity.class.getClassLoader())) {
+            if (NativeRuntimeConflictPolicy.hasHostShadowHook(hostLoader, NativeIdentity.class.getClassLoader(), nativeLibraryDir)) {
                 XposedBridge.log("SpoofMyDevice: Host ShadowHook detected; using Java and shell identity compatibility");
                 return;
             }

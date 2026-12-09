@@ -60,4 +60,11 @@ public class NativeRuntimeConflictPolicyTest {
         };
         assertTrue(NativeRuntimeConflictPolicy.hasHostShadowHook(incomplete, getClass().getClassLoader()));
     }
+
+    @Test public void nativeLibraryDirectoryDetectsObfuscatedHostShadowHook() throws Exception {
+        Path libDir = temporary.newFolder("host-libs").toPath();
+        assertFalse(NativeRuntimeConflictPolicy.hasHostShadowHook(null, getClass().getClassLoader(), libDir.toString()));
+        Files.write(libDir.resolve("libshadowhook.so"), new byte[]{0x7f, 'E', 'L', 'F'});
+        assertTrue(NativeRuntimeConflictPolicy.hasHostShadowHook(null, getClass().getClassLoader(), libDir.toString()));
+    }
 }

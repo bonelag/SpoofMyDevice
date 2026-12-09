@@ -40,7 +40,7 @@ public class WebViewHooks {
             hookWebSettings(lpparam);
             hookDefaultUserAgent(lpparam);
             hookWebViewConstructor(lpparam);
-        } catch (Exception e) {
+        } catch (Throwable e) {
             XposedBridge.log(TAG + ": Failed to hook WebView: " + e.getMessage());
         }
     }
@@ -57,7 +57,7 @@ public class WebViewHooks {
     }
 
     private static boolean runtimeInfoClass(String name) {
-        return name.equals("org.chromium.base.AndroidInfo") || name.equals("org.chromium.base.BuildInfo");
+        return name != null && (name.equals("org.chromium.base.AndroidInfo") || name.equals("org.chromium.base.BuildInfo"));
     }
 
     private static XC_MethodHook runtimeSdkHook() {
@@ -74,11 +74,20 @@ public class WebViewHooks {
 
     private static void installRuntimeSdkReaders(Class<?> type) {
         if (!SDK_RUNTIME_CLASSES.add(type)) return;
-        if (type.getClassLoader() != null) SDK_RUNTIME_LOADERS.add(type.getClassLoader());
-        XC_MethodHook guard = runtimeSdkHook();
-        for (Method method : type.getDeclaredMethods()) XposedBridge.hookMethod(method, guard);
-        XposedBridge.hookAllConstructors(type, guard);
-        XposedBridge.log(TAG + ": Runtime SDK guard installed for " + type.getName());
+        try {
+            if (type.getClassLoader() != null) SDK_RUNTIME_LOADERS.add(type.getClassLoader());
+            XC_MethodHook guard = runtimeSdkHook();
+            for (Method method : type.getDeclaredMethods()) {
+                try { XposedBridge.hookMethod(method, guard); }
+                catch (Throwable ignored) { }
+            }
+            try { XposedBridge.hookAllConstructors(type, guard); }
+            catch (Throwable ignored) { }
+            XposedBridge.log(TAG + ": Runtime SDK guard installed for " + type.getName());
+        } catch (Throwable unavailable) {
+            SDK_RUNTIME_CLASSES.remove(type);
+            XposedBridge.log(TAG + ": Runtime SDK guard failed for " + type.getName() + ": " + unavailable);
+        }
     }
 
     private static void hookNativeRuntimeInitializers(ClassLoader loader) {
@@ -125,55 +134,76 @@ public class WebViewHooks {
         Class<?> webView = XposedHelpers.findClassIfExists("android.webkit.WebView", loader);
         if (webView != null) {
             XC_MethodHook guard = runtimeSdkHook();
-            XposedBridge.hookAllConstructors(webView, guard);
+            try { XposedBridge.hookAllConstructors(webView, guard); }
+            catch (Throwable unavailable) { }
             for (Method method : webView.getDeclaredMethods()) {
                 try { XposedBridge.hookMethod(method, guard); }
                 catch (Throwable unavailable) { }
             }
         }
         Class<?> factory = XposedHelpers.findClassIfExists("android.webkit.WebViewFactory", loader);
-        if (factory != null) XposedBridge.hookAllMethods(factory, "getProvider", runtimeSdkHook());
+        if (factory != null) {
+            try { XposedBridge.hookAllMethods(factory, "getProvider", runtimeSdkHook()); }
+            catch (Throwable unavailable) { }
+        }
         Class<?> settings = XposedHelpers.findClassIfExists("android.webkit.WebSettings", loader);
-        if (settings != null) XposedBridge.hookAllMethods(settings, "getDefaultUserAgent", runtimeSdkHook());
-        XposedHelpers.findAndHookMethod(Handler.class, "dispatchMessage", Message.class, new XC_MethodHook() {
-            @Override protected void beforeHookedMethod(MethodHookParam param) {
-                if (!runtimeSdkGuardNeeded) return;
-                Message message = (Message) param.args[0];
-                if (webViewRuntime(message.getCallback()) || webViewRuntime(param.thisObject)
-                    || webViewRuntime(XposedHelpers.getObjectField(param.thisObject, "mCallback"))) {
-                    param.setObjectExtra("smd.runtimeSdk", BuildHooks.useRuntimeSdk());
+        if (settings != null) {
+            try { XposedBridge.hookAllMethods(settings, "getDefaultUserAgent", runtimeSdkHook()); }
+            catch (Throwable unavailable) { }
+        }
+        try {
+            XposedHelpers.findAndHookMethod(Handler.class, "dispatchMessage", Message.class, new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam param) {
+                    if (!runtimeSdkGuardNeeded) return;
+                    try {
+                        Message message = (Message) param.args[0];
+                        if (message == null) return;
+                        Object callback = null;
+                        try { callback = XposedHelpers.getObjectField(param.thisObject, "mCallback"); }
+                        catch (Throwable ignored) { }
+                        if (webViewRuntime(message.getCallback()) || webViewRuntime(param.thisObject)
+                            || webViewRuntime(callback)) {
+                            param.setObjectExtra("smd.runtimeSdk", BuildHooks.useRuntimeSdk());
+                        }
+                    } catch (Throwable ignored) {
+                    }
                 }
-            }
-            @Override protected void afterHookedMethod(MethodHookParam param) {
-                Object lease = param.getObjectExtra("smd.runtimeSdk");
-                if (lease instanceof RuntimeSdkScope.Lease) ((RuntimeSdkScope.Lease) lease).close();
-            }
-        });
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    Object lease = param.getObjectExtra("smd.runtimeSdk");
+                    if (lease instanceof RuntimeSdkScope.Lease) ((RuntimeSdkScope.Lease) lease).close();
+                }
+            });
+        } catch (Throwable unavailable) {
+        }
     }
 
     private static void hookRuntimeSdkReaders() {
         for (Method method : ClassLoader.class.getDeclaredMethods()) {
             Class<?>[] types = method.getParameterTypes();
             if (!method.getName().equals("loadClass") || types.length == 0 || types[0] != String.class) continue;
-            XposedBridge.hookMethod(method, new XC_MethodHook() {
-                @Override protected void beforeHookedMethod(MethodHookParam param) {
-                    if (runtimeSdkGuardNeeded && (runtimeInfoClass((String) param.args[0])
-                        || RuntimeInitializerPolicy.isLibraryClass((String) param.args[0]))) {
-                        param.setObjectExtra("smd.runtimeSdk", BuildHooks.useRuntimeSdk());
-                    }
-                }
-                @Override protected void afterHookedMethod(MethodHookParam param) {
-                    Object lease = param.getObjectExtra("smd.runtimeSdk");
-                    if (lease == null) return;
-                    try {
-                        if (param.getResult() instanceof Class) {
-                            Class<?> type = (Class<?>) param.getResult();
-                            if (RuntimeInitializerPolicy.isLibraryClass(type.getName())) installNativeRuntimeInitializers(type);
-                            else installRuntimeSdkReaders(type);
+            try {
+                XposedBridge.hookMethod(method, new XC_MethodHook() {
+                    @Override protected void beforeHookedMethod(MethodHookParam param) {
+                        if (!runtimeSdkGuardNeeded) return;
+                        String name = param.args[0] instanceof String ? (String) param.args[0] : null;
+                        if (name != null && (runtimeInfoClass(name) || RuntimeInitializerPolicy.isLibraryClass(name))) {
+                            param.setObjectExtra("smd.runtimeSdk", BuildHooks.useRuntimeSdk());
                         }
-                    } finally { ((RuntimeSdkScope.Lease) lease).close(); }
-                }
-            });
+                    }
+                    @Override protected void afterHookedMethod(MethodHookParam param) {
+                        Object lease = param.getObjectExtra("smd.runtimeSdk");
+                        if (lease == null) return;
+                        try {
+                            if (param.getResult() instanceof Class) {
+                                Class<?> type = (Class<?>) param.getResult();
+                                if (RuntimeInitializerPolicy.isLibraryClass(type.getName())) installNativeRuntimeInitializers(type);
+                                else installRuntimeSdkReaders(type);
+                            }
+                        } finally { ((RuntimeSdkScope.Lease) lease).close(); }
+                    }
+                });
+            } catch (Throwable unavailable) {
+            }
         }
     }
 

@@ -72,7 +72,41 @@ public class HookSafetyPolicyTest {
         assertTrue(HookSafetyPolicy.isRuntimeStateProperty("init.svc.bootanim"));
         assertTrue(HookSafetyPolicy.isRuntimeStateProperty("init.svc.zygote"));
         assertTrue(HookSafetyPolicy.isRuntimeStateProperty("service.bootanim.exit"));
+        assertTrue(HookSafetyPolicy.isRuntimeStateProperty("sys.user.0.ce_available"));
+        assertTrue(HookSafetyPolicy.isRuntimeStateProperty("vold.decrypt"));
+        assertTrue(HookSafetyPolicy.isRuntimeStateProperty("ctl.restart"));
         assertFalse(HookSafetyPolicy.isRuntimeStateProperty("ro.build.fingerprint"));
         assertFalse(HookSafetyPolicy.isRuntimeStateProperty("ro.boot.serialno"));
+    }
+
+    @Test
+    public void extendedBootReadinessRejectsSoftRebootAndShutdownSignals() {
+        assertTrue(HookSafetyPolicy.isBootReady("1", "stopped", "1", "1", "", "", "running"));
+        assertTrue(HookSafetyPolicy.isBootReady("1", "stopped", "", "", "", "", ""));
+        assertFalse(HookSafetyPolicy.isBootReady("1", "stopped", "0", "1", "", "", "running"));
+        assertFalse(HookSafetyPolicy.isBootReady("1", "stopped", "1", "0", "", "", "running"));
+        assertFalse(HookSafetyPolicy.isBootReady("1", "stopped", "1", "1", "1reboot", "", "running"));
+        assertFalse(HookSafetyPolicy.isBootReady("1", "stopped", "1", "1", "", "reboot", "running"));
+        assertFalse(HookSafetyPolicy.isBootReady("1", "stopped", "1", "1", "", "", "restarting"));
+        assertFalse(HookSafetyPolicy.isBootReady("1", "stopped", "1", "1", "", "", "stopped"));
+    }
+
+    @Test
+    public void persistentSpecialZygoteAndCriticalSystemPackagesAreProtected() {
+        assertTrue(HookSafetyPolicy.isProtectedProcess("com.example.app", "com.example.app", 10123, 8));
+        assertTrue(HookSafetyPolicy.isProtectedProcess("com.example.app", "usap64", 10123, 0));
+        assertTrue(HookSafetyPolicy.isProtectedProcess("com.example.app", "usap32", 10123, 0));
+        assertTrue(HookSafetyPolicy.isProtectedProcess("com.example.app", "webview_zygote", 10123, 0));
+        assertTrue(HookSafetyPolicy.isProtectedProcess("com.example.app", "app_zygote", 10123, 0));
+        assertTrue(HookSafetyPolicy.isProtectedProcess("com.example.app", "system:ui", 10123, 0));
+        assertTrue(HookSafetyPolicy.isProtectedProcess("com.example.app", "", 10123, 0));
+        assertTrue(HookSafetyPolicy.isProtectedPackage("com.android.systemui.plugin"));
+        assertTrue(HookSafetyPolicy.isProtectedPackage("com.google.android.webview"));
+        assertTrue(HookSafetyPolicy.isProtectedPackage("com.google.android.trichromelibrary_677809133"));
+        assertTrue(HookSafetyPolicy.isProtectedPackage("com.vivo.systemui"));
+        assertTrue(HookSafetyPolicy.isProtectedPackage("com.vivo.aod"));
+        assertTrue(HookSafetyPolicy.isProtectedPackage("com.rifsxd.ksunext"));
+        assertTrue(HookSafetyPolicy.isProtectedPackage("com.android.permissioncontroller"));
+        assertFalse(HookSafetyPolicy.isProtectedPackage("com.shopee.vn"));
     }
 }

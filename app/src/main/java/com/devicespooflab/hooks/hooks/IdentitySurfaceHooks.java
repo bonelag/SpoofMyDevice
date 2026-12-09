@@ -167,7 +167,7 @@ public final class IdentitySurfaceHooks {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (!ConfigManager.hardwareIdentity().enabled("network_metadata")) return;
                     String name = ((NetworkInterface) param.thisObject).getName();
-                    if (!name.startsWith("wlan") && !name.startsWith("wifi")) return;
+                    if (name == null || (!name.startsWith("wlan") && !name.startsWith("wifi"))) return;
                     String[] values = mac("wifi").split(":");
                     byte[] address = new byte[6];
                     if (values.length != address.length) return;
