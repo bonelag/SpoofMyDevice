@@ -246,4 +246,38 @@ public class HardwareIdentityTest {
         qcom.put("spoof.enabled.hardware_components", "false");
         assertFalse(new HardwareIdentity(qcom, true).directories().containsKey("/sys/class/thermal"));
     }
+
+    @Test public void bootIdAndExplicitDeviceMacsAreVirtualizedAndToggleable() {
+        Map<String, String> p = pixel();
+        p.put("ANDROID_ID", "0123456789abcdef");
+        HardwareIdentity derived = new HardwareIdentity(p, true);
+        assertTrue(derived.bootId().matches("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"));
+        assertTrue(derived.bootCount() >= 1 && derived.bootCount() <= 12);
+        assertEquals(derived.bootId() + "\n", derived.files().get("/proc/sys/kernel/random/boot_id"));
+        assertEquals(derived.bootId(), new HardwareIdentity(new LinkedHashMap<>(p), true).bootId());
+
+        Map<String, String> rotated = new LinkedHashMap<>(p);
+        rotated.put("ANDROID_ID", "fedcba9876543210");
+        assertNotEquals(derived.bootId(), new HardwareIdentity(rotated, true).bootId());
+
+        String explicitBootId = "12345678-1234-4123-8123-123456789abc";
+        p.put("device.boot_id", explicitBootId);
+        p.put("network.wifi_mac", "02:11:22:33:44:55");
+        p.put("device.wifi_mac", "02:AA:BB:CC:DD:EE");
+        p.put("device.bluetooth_mac", "06:10:20:30:40:50");
+        HardwareIdentity explicit = new HardwareIdentity(p, true);
+        assertEquals(explicitBootId, explicit.bootId());
+        assertEquals(explicitBootId + "\n", explicit.files().get("/proc/sys/kernel/random/boot_id"));
+        assertEquals("02:aa:bb:cc:dd:ee", explicit.macAddress("wifi"));
+        assertEquals("06:10:20:30:40:50", explicit.macAddress("bluetooth"));
+        assertEquals("02:aa:bb:cc:dd:ee\n", explicit.files().get("/sys/class/net/wlan0/address"));
+        assertEquals("02:aa:bb:cc:dd:ee\n", explicit.files().get("/sys/class/net/wifi0/address"));
+
+        p.put("spoof.enabled.boot_id", "false");
+        p.put("spoof.enabled.wifi_mac", "false");
+        HardwareIdentity disabled = new HardwareIdentity(p, true);
+        assertFalse(disabled.files().containsKey("/proc/sys/kernel/random/boot_id"));
+        assertFalse(disabled.files().containsKey("/sys/class/net/wlan0/address"));
+        assertFalse(disabled.files().containsKey("/sys/class/net/wifi0/address"));
+    }
 }

@@ -142,6 +142,8 @@
     <string name="settings_choose_color_style">カラースタイルを選択</string>
     <string name="settings_resolution_title">偽装解像度を適用</string>
     <string name="settings_resolution_summary">デフォルトではオフです。強制すると一部のアプリが壊れる場合があります。</string>
+    <string name="settings_auto_randomize_identifiers_title">識別子を自動ランダム生成</string>
+    <string name="settings_auto_randomize_identifiers_summary">新しいプロファイル作成時に識別子項目を自動でランダム生成します</string>
     <string name="settings_safe_mode_title">セーフモード</string>
     <string name="settings_safe_mode_summary_disabled">選択したアプリで実際の Android バージョンを維持し、クラッシュを防ぎます。</string>
     <string name="settings_safe_mode_summary_count">%1$d個のアプリを保護中</string>
@@ -193,6 +195,12 @@
     <string name="settings_field_gsf_id">GSF ID</string>
     <string name="settings_field_media_drm_id">MediaDrm ID (hex)</string>
     <string name="settings_field_app_set_id">App Set ID</string>
+    <string name="settings_field_oaid">OAID</string>
+    <string name="settings_field_boot_id">ブート ID</string>
+    <string name="settings_field_wifi_mac">Wi-Fi MAC アドレス</string>
+    <string name="settings_field_wifi_bssid">Wi-Fi BSSID</string>
+    <string name="settings_field_wifi_ssid">Wi-Fi SSID</string>
+    <string name="settings_field_bluetooth_mac">Bluetooth MAC アドレス</string>
     <string name="settings_custom_summary">%1$s をベースにしたカスタム編集 - %2$s</string>
     <string name="settings_preset_summary">%1$s - %2$s</string>
     <string name="settings_app_info_title">アプリ情報</string>

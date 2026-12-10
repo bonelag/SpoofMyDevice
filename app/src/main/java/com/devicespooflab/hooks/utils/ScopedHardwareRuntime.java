@@ -80,6 +80,11 @@ public final class ScopedHardwareRuntime {
             properties.put("identity.storage.enabled", String.valueOf(identity.enabled("storage_metadata")));
             properties.put("identity.soc.enabled", String.valueOf(identity.enabled("soc_model")));
             properties.put("identity.soc.manufacturer", identity.value("ro.soc.manufacturer", ""));
+            properties.put("identity.mediadrm.enabled", String.valueOf(identity.enabled("media_drm_id")));
+            String mediaDrmHex = identity.value(ConfigManager.KEY_SPOOF_MEDIA_DRM_ID, "");
+            if (!mediaDrmHex.isEmpty()) {
+                properties.put("identity.mediadrm.id", mediaDrmHex);
+            }
             if (identity.enabled("sensor_metadata")) {
                 for (int type = 1; type <= 40; type++) {
                     properties.put("identity.sensor." + type + ".name", identity.sensorName(type));

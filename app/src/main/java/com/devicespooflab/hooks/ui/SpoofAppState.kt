@@ -87,6 +87,8 @@ class SpoofAppState(val activity: AppCompatActivity) {
         private set
     var uiStyle by mutableStateOf(AppSettingsStore.getUiStyle(activity))
         private set
+    var autoRandomizeIdentifiersEnabled by mutableStateOf(AppSettingsStore.isAutoRandomizeIdentifiersEnabled(activity))
+        private set
 
     val editor = ProfileEditorState()
 
@@ -114,6 +116,11 @@ class SpoofAppState(val activity: AppCompatActivity) {
     fun updateUiStyle(value: String) {
         AppSettingsStore.setUiStyle(activity, value)
         uiStyle = AppSettingsStore.getUiStyle(activity)
+    }
+
+    fun updateAutoRandomizeIdentifiers(enabled: Boolean) {
+        AppSettingsStore.setAutoRandomizeIdentifiersEnabled(activity, enabled)
+        autoRandomizeIdentifiersEnabled = AppSettingsStore.isAutoRandomizeIdentifiersEnabled(activity)
     }
 
     suspend fun initialize() {
@@ -743,6 +750,7 @@ class ProfileEditorState {
         customMode = config.isCustomMode
         loadProfile(config.profile)
         advancedValues[ConfigManager.FIELD_ANDROID_ID] = config.profile.androidId.orEmpty()
+        advancedValues[ConfigManager.FIELD_SERIAL_NUMBER] = config.profile.serialNumber.orEmpty()
         advancedPropertyKeys.forEach { (fieldId, propertyKey) ->
             advancedValues[fieldId] = config.extraProperties[propertyKey].orEmpty()
         }
@@ -752,10 +760,13 @@ class ProfileEditorState {
         }
     }
 
-    fun selectPreset(preset: DevicePreset) {
+    fun selectPreset(preset: DevicePreset, randomizeIdentifiers: Boolean = false) {
         selectedPresetId = preset.id
-        customMode = false
+        customMode = randomizeIdentifiers
         loadProfile(preset.profile)
+        if (randomizeIdentifiers) {
+            randomizeAll()
+        }
     }
 
     fun setCustomMode(enabled: Boolean, presets: List<DevicePreset>) {
@@ -810,7 +821,7 @@ class ProfileEditorState {
             buildFlavor = value(ConfigManager.FIELD_BUILD_FLAVOR)
             buildProduct = value(ConfigManager.FIELD_BUILD_PRODUCT)
             buildCharacteristics = value(ConfigManager.FIELD_BUILD_CHARACTERISTICS)
-            serialNumber = value(ConfigManager.FIELD_SERIAL_NUMBER)
+            serialNumber = advancedValue(ConfigManager.FIELD_SERIAL_NUMBER)
             cpuAbi = value(ConfigManager.FIELD_CPU_ABI)
             cpuAbiList = value(ConfigManager.FIELD_CPU_ABI_LIST)
             cpuAbiList64 = value(ConfigManager.FIELD_CPU_ABI_LIST_64)
@@ -853,15 +864,22 @@ class ProfileEditorState {
     fun randomize(fieldId: String) {
         advancedValues[fieldId] = when (fieldId) {
             ConfigManager.FIELD_ANDROID_ID -> RandomGenerator.generateAndroidId()
+            ConfigManager.FIELD_SERIAL_NUMBER -> RandomGenerator.generateSerial()
+            ConfigManager.FIELD_BOOT_ID -> RandomGenerator.generateBootId()
             ConfigManager.FIELD_IMEI -> RandomGenerator.generateIMEI()
             ConfigManager.FIELD_MEID -> RandomGenerator.generateMEID()
             ConfigManager.FIELD_IMSI -> RandomGenerator.generateIMSI()
             ConfigManager.FIELD_ICCID -> RandomGenerator.generateICCID()
             ConfigManager.FIELD_PHONE_NUMBER -> RandomGenerator.generatePhoneNumber()
             ConfigManager.FIELD_GAID -> RandomGenerator.generateGAID()
+            ConfigManager.FIELD_OAID -> RandomGenerator.generateOAID()
             ConfigManager.FIELD_GSF_ID -> RandomGenerator.generateGSFId()
             ConfigManager.FIELD_MEDIA_DRM_ID -> RandomGenerator.generateMediaDrmId().toHex()
             ConfigManager.FIELD_APP_SET_ID -> RandomGenerator.generateGAID()
+            ConfigManager.FIELD_WIFI_MAC -> RandomGenerator.generateMacAddress()
+            ConfigManager.FIELD_WIFI_BSSID -> RandomGenerator.generateBssid()
+            ConfigManager.FIELD_WIFI_SSID -> RandomGenerator.generateSsid()
+            ConfigManager.FIELD_BLUETOOTH_MAC -> RandomGenerator.generateMacAddress()
             else -> return
         }
     }
@@ -914,7 +932,6 @@ class ProfileEditorState {
         values[ConfigManager.FIELD_BUILD_FLAVOR] = profile.buildFlavor.orEmpty()
         values[ConfigManager.FIELD_BUILD_PRODUCT] = profile.buildProduct.orEmpty()
         values[ConfigManager.FIELD_BUILD_CHARACTERISTICS] = profile.buildCharacteristics.orEmpty()
-        values[ConfigManager.FIELD_SERIAL_NUMBER] = profile.serialNumber.orEmpty()
         values[ConfigManager.FIELD_CPU_ABI] = profile.cpuAbi.orEmpty()
         values[ConfigManager.FIELD_CPU_ABI_LIST] = profile.cpuAbiList.orEmpty()
         values[ConfigManager.FIELD_CPU_ABI_LIST_64] = profile.cpuAbiList64.orEmpty()
@@ -983,7 +1000,6 @@ class ProfileEditorState {
             ConfigManager.FIELD_BUILD_FLAVOR,
             ConfigManager.FIELD_BUILD_PRODUCT,
             ConfigManager.FIELD_BUILD_CHARACTERISTICS,
-            ConfigManager.FIELD_SERIAL_NUMBER,
             ConfigManager.FIELD_CPU_ABI,
             ConfigManager.FIELD_CPU_ABI_LIST,
             ConfigManager.FIELD_CPU_ABI_LIST_64,
@@ -1001,27 +1017,40 @@ class ProfileEditorState {
         )
         val advancedFields = listOf(
             ConfigManager.FIELD_ANDROID_ID,
+            ConfigManager.FIELD_SERIAL_NUMBER,
+            ConfigManager.FIELD_BOOT_ID,
             ConfigManager.FIELD_IMEI,
             ConfigManager.FIELD_MEID,
             ConfigManager.FIELD_IMSI,
             ConfigManager.FIELD_ICCID,
             ConfigManager.FIELD_PHONE_NUMBER,
             ConfigManager.FIELD_GAID,
+            ConfigManager.FIELD_OAID,
             ConfigManager.FIELD_GSF_ID,
             ConfigManager.FIELD_MEDIA_DRM_ID,
             ConfigManager.FIELD_APP_SET_ID,
+            ConfigManager.FIELD_WIFI_MAC,
+            ConfigManager.FIELD_WIFI_BSSID,
+            ConfigManager.FIELD_WIFI_SSID,
+            ConfigManager.FIELD_BLUETOOTH_MAC,
         )
         val allFields = profileFields + advancedFields
         val advancedPropertyKeys = mapOf(
+            ConfigManager.FIELD_BOOT_ID to ConfigManager.KEY_SPOOF_BOOT_ID,
             ConfigManager.FIELD_IMEI to ConfigManager.KEY_SPOOF_IMEI,
             ConfigManager.FIELD_MEID to ConfigManager.KEY_SPOOF_MEID,
             ConfigManager.FIELD_IMSI to ConfigManager.KEY_SPOOF_IMSI,
             ConfigManager.FIELD_ICCID to ConfigManager.KEY_SPOOF_ICCID,
             ConfigManager.FIELD_PHONE_NUMBER to ConfigManager.KEY_SPOOF_PHONE_NUMBER,
             ConfigManager.FIELD_GAID to ConfigManager.KEY_SPOOF_GAID,
+            ConfigManager.FIELD_OAID to ConfigManager.KEY_SPOOF_OAID,
             ConfigManager.FIELD_GSF_ID to ConfigManager.KEY_SPOOF_GSF_ID,
             ConfigManager.FIELD_MEDIA_DRM_ID to ConfigManager.KEY_SPOOF_MEDIA_DRM_ID,
             ConfigManager.FIELD_APP_SET_ID to ConfigManager.KEY_SPOOF_APP_SET_ID,
+            ConfigManager.FIELD_WIFI_MAC to ConfigManager.KEY_SPOOF_WIFI_MAC,
+            ConfigManager.FIELD_WIFI_BSSID to ConfigManager.KEY_SPOOF_WIFI_BSSID,
+            ConfigManager.FIELD_WIFI_SSID to ConfigManager.KEY_SPOOF_WIFI_SSID,
+            ConfigManager.FIELD_BLUETOOTH_MAC to ConfigManager.KEY_SPOOF_BLUETOOTH_MAC,
         )
     }
 }

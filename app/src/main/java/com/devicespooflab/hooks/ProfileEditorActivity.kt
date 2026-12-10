@@ -48,6 +48,10 @@ class ProfileEditorActivity : AppCompatActivity() {
                     finish()
                     return@LaunchedEffect
                 }
+                if (editingProfileId == null && appState.autoRandomizeIdentifiersEnabled) {
+                    appState.editor.randomizeAll()
+                    appState.editor.customMode = true
+                }
                 profileName = editingProfileId
                     ?.let { appState.profileState?.findProfile(it)?.name }
                     .orEmpty()

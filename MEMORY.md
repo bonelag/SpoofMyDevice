@@ -390,3 +390,46 @@ All paths are repository-relative. Artifacts are debug-signed with APK Signature
 - Bumped `versionCode` `15 -> 16` and `versionName` `"2.1.0" -> "2.1.1"` in `app/build.gradle.kts` and updated the version badge in `README.md`.
 - Verified `:app:testDebugUnitTest :app:assembleRelease :app:lintDebug --no-daemon`: `30` suites / `136` tests (`0` failures/errors/skips), `0` lint errors (`117` warnings), `aapt2` confirmed `versionCode='16' versionName='2.1.1'`.
 - Release artifact: `release/SpoofMyDevice-2.1.1-release.apk` (`19,201,072` bytes, SHA-256 `efc0234e90c65a315d2c271896a72f442ceaa85ceb654c13ca00c1af29dcdaf2`, 16KB `zipalign -c -P 16 4` passed, v2+v3 signed with cert `6fd52f5e...216cf`).
+
+## Auto-Randomize Identifiers Setting on New Profile Creation (2026-12-11)
+
+- Feature: Added a toggleable setting (`Auto-randomize identifiers` / `Tự tạo định danh ngẫu nhiên`, default `false`) across all 5 locales (`en`, `vi`, `ja`, `ko`, `zh-CN`) and both Material 3 and MIUIX Settings screens.
+- Implementation:
+  - `AppSettingsStore.java`: added `KEY_AUTO_RANDOMIZE_IDENTIFIERS = "auto_randomize_identifiers"` (`isAutoRandomizeIdentifiersEnabled` defaulting to `false`, `setAutoRandomizeIdentifiersEnabled`).
+  - `SpoofAppState.kt`: exposed reactive `autoRandomizeIdentifiersEnabled` state and `updateAutoRandomizeIdentifiers(enabled)`; updated `ProfileEditorState.selectPreset(preset, randomizeIdentifiers = false)` so when `randomizeIdentifiers` is `true`, every preset selection (including switching back and forth between presets) calls `randomizeAll()` across all 10 identifier fields (`ANDROID_ID`, `IMEI`, `MEID`, `IMSI`, `ICCID`, `PHONE_NUMBER`, `GAID`, `GSF_ID`, `MEDIA_DRM_ID`, `APP_SET_ID`) and marks `customMode = true`.
+  - `ProfileEditorActivity.kt`, `ProfileEditorScreen.kt`, `MiuixSubScreens.kt`: when creating a new profile (`creating == true`, `editingProfileId == null`) with the setting enabled, initializes with freshly randomized identifiers and passes `randomizeOnSelect = creating && appState.autoRandomizeIdentifiersEnabled` to both Material and MIUIX preset pickers; editing existing profiles (`creating == false`) preserves saved identifiers.
+  - `AppSettingsScreen.kt` & `MiuixScreens.kt`: added the switch row under the Behavior (`settings_runtime_title`) section in both Material 3 (`Icons.Filled.Casino`) and MIUIX.
+  - Added Kotlin unit test `ProfileEditorStateRandomizeTest.kt` verifying repeated preset switching regenerates all 10 identifier fields when enabled and preserves them when disabled.
+- Verification:
+  - Gradle `:app:testDebugUnitTest :app:assembleRelease :app:lintDebug --no-daemon`: BUILD SUCCESSFUL (`31` suites / `138` tests, `0` failures/errors/skips, `0` lint errors / `117` warnings, `git diff --check` clean).
+  - Signed release APK: `release/SpoofMyDevice-2.1.1-release.apk` (`19,217,456` bytes, SHA-256 `5362ec99818dd2e4da6daa93be9bcf6a367496069b822afd4d9bed515efda72e`, 16KB aligned, v2+v3 verified). Local changes uncommitted pending user confirmation.
+
+
+## Identifier Spoofing Optimization & Expansion (Excluding Firebase) (2026-12-11)
+
+- Scope: Optimized existing identifier generators/hooks (GAID, MediaDRM, IMEI, Serial) and added new device/network/ad identifiers (`Boot ID`, `OAID`, `device_name`/`bluetooth_name`/`bluetooth_address`, `Wi-Fi MAC`, `Wi-Fi BSSID`, `Wi-Fi SSID`, `Bluetooth MAC`) across core config, Java hooks, Native C++ (`libsmdidentity.so`), Material 3 & MIUIX UI, and all 5 locales. Firebase FID / Analytics spoofing was explicitly excluded per user instruction.
+- Core engine & generators:
+  - `RandomGenerator.java`: upgraded `generateIMEI()` to draw from a multi-vendor realistic TAC pool (`REALISTIC_TACS`) with valid Luhn checksums; added `generateOAID()` (UUID v4), `generateBootId()` (UUID v4), `generateMacAddress()` (locally administered unicast MAC), `generateBssid()` (realistic router OUI pool), and `generateSsid()`.
+  - `ConfigManager.java`: added `device.*` keys (`KEY_SPOOF_OAID`, `KEY_SPOOF_BOOT_ID`, `KEY_SPOOF_WIFI_MAC`, `KEY_SPOOF_WIFI_BSSID`, `KEY_SPOOF_WIFI_SSID`, `KEY_SPOOF_BLUETOOTH_MAC`), toggle field constants (`FIELD_OAID`, `FIELD_BOOT_ID`, `FIELD_WIFI_MAC`, `FIELD_WIFI_BSSID`, `FIELD_WIFI_SSID`, `FIELD_BLUETOOTH_MAC`), and getters (`getOAID()`, `getBootId()`, `getBootCount()`, `getWifiMac()`, `getBluetoothMac()`, `getWifiBssid()`, `getWifiSsid()`, `getDeviceName()`).
+  - `HardwareIdentity.java`, `IdentityFileCache.java`, `ScopedHardwareRuntime.java`: added `bootId()` (honoring explicit `device.boot_id` or deterministic per-profile UUID v4) and `bootCount()` (`1..12`), virtualized `/proc/sys/kernel/random/boot_id` gated by `boot_id`, gave `device.<iface>_mac` precedence over `network.<iface>_mac` and gated `/sys/class/net/wlan0/address` & `wifi0/address` by `network_metadata && wifi_mac`, bumped `IdentityFileCache.FORMAT_VERSION` to `"4"`, and exported `identity.mediadrm.enabled` / `identity.mediadrm.id` into the native property snapshot.
+- Java & Native hooks:
+  - `OaidHooks.java` (registered in `MainHook.java`): hooks Vivo `content://com.vivo.vms.IdProvider/IdentifierId/OAID`, Huawei HMS `AdvertisingIdClient$Info`, Xiaomi `IdProviderImpl`, Samsung `IDeviceIdService$Stub$Proxy`, OPPO/OnePlus/Realme HeyTap `IOpenID$Stub$Proxy` (`OUID`), and MSA `MdidSdkHelper` (`InitSdk` -> `OnSupport` -> `getOAID()`).
+  - `AdvertisingIdHooks.java`: hardened GAID by hooking `AdvertisingIdClient$Info(String, boolean)` constructor (defeating R8 field inlining), `getId()`, `isLimitAdTrackingEnabled()` (`false`), and GMS Binder proxies (`IAdvertisingIdService$Stub$Proxy`, `com.google.android.gms.internal.ads_identifier.zzd/zze/zzf`).
+  - `SettingsHooks.java`: added `Settings.Secure` (`device_name`, `bluetooth_name`, `bluetooth_address`), `Settings.Global` (`device_name`, `bluetooth_name`, `boot_count` on `getString`/`getInt`/`get*ForUser`), and `Settings.System` (`device_name`, `bluetooth_name`).
+  - `IdentitySurfaceHooks.java`: wired `ConfigManager.getWifiMac()`, `getWifiBssid()`, `getWifiSsid()` (quoted for `getSSID()`, `WifiSsid.fromBytes` on API 33+), `getBluetoothMac()`, and `NetworkInterface.getHardwareAddress()`.
+  - `MediaDrmHooks.java` & `app/src/main/cpp/identity.cpp`: added deterministic SHA-256 `"provisioningUniqueId"` spoofing in Java (leaving `"systemId"` untouched) and hooked native `libmediandk.so` `AMediaDrm_getPropertyByteArray` for `"deviceUniqueId"` with process-lifetime storage in `permanent_strings`.
+- UI & i18n:
+  - `SpoofAppState.kt` & `ProfileEditorScreen.kt` (shared by `MiuixSubScreens.kt`): moved `FIELD_SERIAL_NUMBER` into `advancedFields` and added `FIELD_BOOT_ID`, `FIELD_OAID`, `FIELD_WIFI_MAC`, `FIELD_WIFI_BSSID`, `FIELD_WIFI_SSID`, `FIELD_BLUETOOTH_MAC` (17 identifier fields total) with individual Randomize buttons, per-field toggles, `randomizeAll()`, `clearAdvanced()`, and Auto-randomize support. Added translations across `values`, `values-vi`, `values-ja`, `values-ko`, and `values-zh-rCN`.
+- Verification:
+  - Expanded unit tests in `RandomGeneratorTest.java`, `HardwareIdentityTest.java`, and `ProfileEditorStateRandomizeTest.kt`.
+  - Gradle `:app:testDebugUnitTest :app:assembleRelease :app:lintDebug --no-daemon`: BUILD SUCCESSFUL (`141` tests / `0` failures, `0` errors, `0` skips; `libsmdidentity.so` built cleanly across all 4 ABIs; `lintDebug` `0` errors; `git diff --check` clean).
+  - Signed release APK: `release/SpoofMyDevice-2.1.1-release.apk` (`19,221,552` bytes, SHA-256 `592c924d557798a5857f7fbedba9ff2b8126fd79b1ce5e86eb12302ea7837050`, 16KB aligned `zipalign -c -P 16 4`, v2+v3 verified with existing cert `6fd52f5e...216cf`). Local changes uncommitted pending user confirmation.
+
+## Release v2.1.2 & User Shorthand Convention (2026-12-11)
+
+- **User command shorthand**: `"up"` means **bump version (`versionCode` + `versionName` in `app/build.gradle.kts` & `README.md`), run Gradle tests/lint/release build, 16KB-align and sign release APK with `~/.android/debug.keystore`, update `MEMORY.md`, commit & push `origin/main`, tag, and publish GitHub Release with APK + `.sha256` assets**.
+- **Release v2.1.2**:
+  - Bumped `versionCode` `16 -> 17` and `versionName` `"2.1.1" -> "2.1.2"` in `app/build.gradle.kts` and `README.md`.
+  - Verified `:app:testDebugUnitTest :app:assembleRelease :app:lintDebug --no-daemon`: BUILD SUCCESSFUL (`141/141` tests, `0` failures/errors/skips, `0` lint errors, all 4 native ABIs compiled).
+  - Release artifact: `release/SpoofMyDevice-2.1.2-release.apk` (`19,221,552` bytes, SHA-256 `99a95609af1f754ef30278b48405ce1a0a521f46881d4edf73bb0d17a8fc9a33`, 16KB `zipalign -c -P 16 4` passed, v2+v3 signed with cert `6fd52f5e...216cf`, `aapt2` verified `versionCode='17' versionName='2.1.2'`).
+  - Installed in-place on `10AF8601XK003S1` (Vivo V2507A) via `adb install -r` (confirmed `versionCode=17`, `versionName=2.1.2`, no reboot).

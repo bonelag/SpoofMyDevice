@@ -36,6 +36,7 @@ public final class AppSettingsStore {
     private static final String KEY_UI_STYLE = "ui_style";
     private static final String KEY_PRESET_SOURCE_URL = "preset_source_url";
     private static final String KEY_SAFE_MODE_EXPLANATION_DISMISSED = "safe_mode_explanation_dismissed";
+    private static final String KEY_AUTO_RANDOMIZE_IDENTIFIERS = "auto_randomize_identifiers";
 
     private AppSettingsStore() {
     }
@@ -106,6 +107,14 @@ public final class AppSettingsStore {
 
     public static void setSafeModeExplanationDismissed(Context context, boolean dismissed) {
         preferences(context).edit().putBoolean(KEY_SAFE_MODE_EXPLANATION_DISMISSED, dismissed).apply();
+    }
+
+    public static boolean isAutoRandomizeIdentifiersEnabled(Context context) {
+        return preferences(context).getBoolean(KEY_AUTO_RANDOMIZE_IDENTIFIERS, false);
+    }
+
+    public static void setAutoRandomizeIdentifiersEnabled(Context context, boolean enabled) {
+        preferences(context).edit().putBoolean(KEY_AUTO_RANDOMIZE_IDENTIFIERS, enabled).apply();
     }
 
     private static SharedPreferences preferences(Context context) {

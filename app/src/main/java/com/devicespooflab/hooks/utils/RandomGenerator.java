@@ -13,9 +13,37 @@ import java.util.UUID;
 public class RandomGenerator {
 
     private static final SecureRandom random = new SecureRandom();
+    private static final String[] REALISTIC_TACS = {
+        "35847631", // Google
+        "35267811", // Samsung
+        "35672410", // ASUS
+        "86428905", // Xiaomi
+        "86741206", // OnePlus
+        "35498212", // Sony
+        "35910324", // Motorola
+        "35381915"  // Pixel / Qualcomm reference
+    };
+    private static final String[] ROUTER_OUIS = {
+        "00:1a:2b",
+        "dc:a6:32",
+        "c8:3a:35",
+        "f4:f5:d8",
+        "74:da:38",
+        "b0:be:76",
+        "50:c7:bf",
+        "ec:08:6b"
+    };
+    private static final String[] SSID_PREFIXES = {
+        "HomeWiFi_5G_",
+        "TP-Link_",
+        "ASUS_5G_",
+        "NETGEAR_",
+        "Linksys_",
+        "WiFi_5G_"
+    };
 
     public static String generateIMEI() {
-        String tac = "35847631"; // Generic Google TAC
+        String tac = REALISTIC_TACS[random.nextInt(REALISTIC_TACS.length)];
 
         StringBuilder serial = new StringBuilder();
         for (int i = 0; i < 6; i++) {
@@ -83,6 +111,49 @@ public class RandomGenerator {
 
     public static String generateGAID() {
         return UUID.randomUUID().toString();
+    }
+
+    public static String generateOAID() {
+        return UUID.randomUUID().toString();
+    }
+
+    public static String generateBootId() {
+        return UUID.randomUUID().toString();
+    }
+
+    public static String generateMacAddress() {
+        byte[] bytes = new byte[6];
+        random.nextBytes(bytes);
+        // Locally administered unicast MAC (bit 1 = 1, bit 0 = 0).
+        bytes[0] = (byte) ((bytes[0] & 0xFC) | 0x02);
+        return String.format(
+            Locale.US,
+            "%02x:%02x:%02x:%02x:%02x:%02x",
+            bytes[0] & 0xFF,
+            bytes[1] & 0xFF,
+            bytes[2] & 0xFF,
+            bytes[3] & 0xFF,
+            bytes[4] & 0xFF,
+            bytes[5] & 0xFF
+        );
+    }
+
+    public static String generateBssid() {
+        String oui = ROUTER_OUIS[random.nextInt(ROUTER_OUIS.length)];
+        return String.format(
+            Locale.US,
+            "%s:%02x:%02x:%02x",
+            oui,
+            random.nextInt(256),
+            random.nextInt(256),
+            random.nextInt(256)
+        );
+    }
+
+    public static String generateSsid() {
+        String prefix = SSID_PREFIXES[random.nextInt(SSID_PREFIXES.length)];
+        String suffix = generateHex(4).toUpperCase(Locale.US);
+        return prefix + suffix;
     }
 
     public static byte[] generateMediaDrmId() {

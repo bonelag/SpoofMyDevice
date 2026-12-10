@@ -188,6 +188,7 @@ fun MiuixProfileEditorScreen(
     ) { contentPadding ->
         MiuixEditorForm(
             appState = appState,
+            creating = creating,
             scaffoldPadding = contentPadding,
             profileName = profileName,
             onProfileNameChange = onProfileNameChange,
@@ -223,6 +224,7 @@ private fun MiuixEditorScaffold(
 @Composable
 fun MiuixEditorForm(
     appState: SpoofAppState,
+    creating: Boolean,
     scaffoldPadding: PaddingValues,
     profileName: String,
     onProfileNameChange: (String) -> Unit,
@@ -280,6 +282,7 @@ fun MiuixEditorForm(
                     )
                     MiuixPresetSelector(
                         appState = appState,
+                        randomizeOnSelect = creating && appState.autoRandomizeIdentifiersEnabled,
                         onPresetSelected = { preset ->
                             if (profileName.isBlank()) {
                                 onProfileNameChange(preset.displayName)
@@ -352,6 +355,7 @@ fun MiuixEditorForm(
 @Composable
 private fun MiuixPresetSelector(
     appState: SpoofAppState,
+    randomizeOnSelect: Boolean = false,
     onPresetSelected: ((DevicePreset) -> Unit)? = null,
 ) {
     val editor = appState.editor
@@ -407,7 +411,7 @@ private fun MiuixPresetSelector(
                         title = preset.displayName,
                         summary = preset.summary.takeIf(String::isNotBlank),
                         onClick = {
-                            editor.selectPreset(preset)
+                            editor.selectPreset(preset, randomizeIdentifiers = randomizeOnSelect)
                             onPresetSelected?.invoke(preset)
                             keyboard?.hide()
                             expanded = false

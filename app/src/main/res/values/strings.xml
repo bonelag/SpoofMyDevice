@@ -143,6 +143,8 @@
     <string name="settings_choose_color_style">Choose color style</string>
     <string name="settings_resolution_title">Apply spoofed screen resolution</string>
     <string name="settings_resolution_summary">Off by default. Some apps may break when forced.</string>
+    <string name="settings_auto_randomize_identifiers_title">Auto-randomize identifiers</string>
+    <string name="settings_auto_randomize_identifiers_summary">Automatically randomize identifier fields when creating a new profile</string>
     <string name="settings_safe_mode_title">Safe Mode</string>
     <string name="settings_safe_mode_summary_disabled">Keep the real Android version for selected apps to prevent crashes.</string>
     <string name="settings_safe_mode_summary_count">%1$d apps protected</string>
@@ -199,6 +201,12 @@
     <string name="settings_field_gsf_id">GSF ID</string>
     <string name="settings_field_media_drm_id">MediaDrm ID (hex)</string>
     <string name="settings_field_app_set_id">App Set ID</string>
+    <string name="settings_field_oaid">OAID</string>
+    <string name="settings_field_boot_id">Boot ID</string>
+    <string name="settings_field_wifi_mac">Wi-Fi MAC address</string>
+    <string name="settings_field_wifi_bssid">Wi-Fi BSSID</string>
+    <string name="settings_field_wifi_ssid">Wi-Fi SSID</string>
+    <string name="settings_field_bluetooth_mac">Bluetooth MAC address</string>
     <string name="settings_field_soc_model">SoC model</string>
     <string name="settings_field_soc_manufacturer">SoC manufacturer</string>
     <string name="settings_field_cpu_abi">Primary CPU ABI</string>

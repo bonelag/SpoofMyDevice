@@ -143,17 +143,57 @@ public final class IdentitySurfaceHooks {
     }
 
     private static void hookNetwork(ClassLoader loader) {
-        for (String type : new String[]{"android.net.wifi.WifiInfo", "android.bluetooth.BluetoothAdapter"}) {
-            String method = type.endsWith("WifiInfo") ? "getMacAddress" : "getAddress";
-            try {
-                XposedHelpers.findAndHookMethod(type, loader, method, new XC_MethodHook() {
-                    @Override protected void afterHookedMethod(MethodHookParam param) {
-                        if (!ConfigManager.hardwareIdentity().enabled("network_metadata")) return;
-                        param.setResult(mac(type.endsWith("WifiInfo") ? "wifi" : "bluetooth"));
+        try {
+            XposedHelpers.findAndHookMethod("android.net.wifi.WifiInfo", loader, "getMacAddress", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    String value = ConfigManager.getWifiMac();
+                    if (value != null) param.setResult(value);
+                }
+            });
+        } catch (Throwable ignored) { }
+        try {
+            XposedHelpers.findAndHookMethod("android.net.wifi.WifiInfo", loader, "getBSSID", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    String bssid = ConfigManager.getWifiBssid();
+                    if (bssid != null) param.setResult(bssid);
+                }
+            });
+        } catch (Throwable ignored) { }
+        try {
+            XposedHelpers.findAndHookMethod("android.net.wifi.WifiInfo", loader, "getSSID", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    String ssid = ConfigManager.getWifiSsid();
+                    if (ssid != null) {
+                        String quoted = (ssid.startsWith("\"") && ssid.endsWith("\"")) ? ssid : "\"" + ssid + "\"";
+                        param.setResult(quoted);
                     }
-                });
-            } catch (Throwable ignored) { }
-        }
+                }
+            });
+        } catch (Throwable ignored) { }
+        try {
+            XposedHelpers.findAndHookMethod("android.net.wifi.WifiInfo", loader, "getWifiSsid", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    String ssid = ConfigManager.getWifiSsid();
+                    if (ssid == null) return;
+                    try {
+                        Class<?> wifiSsidClass = XposedHelpers.findClassIfExists("android.net.wifi.WifiSsid", loader);
+                        if (wifiSsidClass != null) {
+                            Object wrapped = XposedHelpers.callStaticMethod(
+                                wifiSsidClass, "fromBytes", ssid.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                            if (wrapped != null) param.setResult(wrapped);
+                        }
+                    } catch (Throwable ignored) { }
+                }
+            });
+        } catch (Throwable ignored) { }
+        try {
+            XposedHelpers.findAndHookMethod("android.bluetooth.BluetoothAdapter", loader, "getAddress", new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    String value = ConfigManager.getBluetoothMac();
+                    if (value != null) param.setResult(value);
+                }
+            });
+        } catch (Throwable ignored) { }
         try {
             XposedHelpers.findAndHookMethod("android.bluetooth.BluetoothAdapter", loader, "getName", new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
@@ -165,10 +205,11 @@ public final class IdentitySurfaceHooks {
         try {
             XposedHelpers.findAndHookMethod(NetworkInterface.class, "getHardwareAddress", new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
-                    if (!ConfigManager.hardwareIdentity().enabled("network_metadata")) return;
+                    String wifiMac = ConfigManager.getWifiMac();
+                    if (wifiMac == null) return;
                     String name = ((NetworkInterface) param.thisObject).getName();
                     if (name == null || (!name.startsWith("wlan") && !name.startsWith("wifi"))) return;
-                    String[] values = mac("wifi").split(":");
+                    String[] values = wifiMac.split(":");
                     byte[] address = new byte[6];
                     if (values.length != address.length) return;
                     try { for (int index = 0; index < values.length; index++) address[index] = (byte) Integer.parseInt(values[index], 16); }
@@ -177,10 +218,6 @@ public final class IdentitySurfaceHooks {
                 }
             });
         } catch (Throwable ignored) { }
-    }
-
-    private static String mac(String interfaceName) {
-        return ConfigManager.hardwareIdentity().macAddress(interfaceName);
     }
 
     private static void hookStorage(ClassLoader loader) {

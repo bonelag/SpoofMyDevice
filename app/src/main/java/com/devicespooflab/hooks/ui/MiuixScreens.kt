@@ -1136,6 +1136,12 @@ fun MiuixAppSettingsScreen(appState: SpoofAppState, scaffoldPadding: PaddingValu
                     onCheckedChange = { enabled -> scope.launch { appState.updateScreenMetrics(enabled) } },
                 )
                 MiuixListRow(
+                    title = stringResource(R.string.settings_auto_randomize_identifiers_title),
+                    summary = stringResource(R.string.settings_auto_randomize_identifiers_summary),
+                    checked = appState.autoRandomizeIdentifiersEnabled,
+                    onCheckedChange = appState::updateAutoRandomizeIdentifiers,
+                )
+                MiuixListRow(
                     title = stringResource(R.string.settings_safe_mode_title),
                     summary = if (appState.safeModePackages().isEmpty()) {
                         stringResource(R.string.settings_safe_mode_summary_disabled)

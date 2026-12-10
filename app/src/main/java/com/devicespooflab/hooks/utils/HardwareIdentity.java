@@ -24,6 +24,8 @@ public final class HardwareIdentity {
     private final boolean nonMediatekSoc;
     private final String wifiMac;
     private final String bluetoothMac;
+    private final String bootId;
+    private final int bootCount;
     private final Map<String, String> fileView;
     private final Map<String, List<String>> directoryView;
 
@@ -71,6 +73,8 @@ public final class HardwareIdentity {
         nonMediatekSoc = !socVendorLower.contains("mediatek") && !socVendorLower.contains("mtk");
         wifiMac = computeMacAddress("wifi");
         bluetoothMac = computeMacAddress("bluetooth");
+        bootId = computeBootId();
+        bootCount = computeBootCount(bootId);
         directoryView = Collections.unmodifiableMap(createDirectories());
         fileView = Collections.unmodifiableMap(createFiles());
     }
@@ -134,14 +138,48 @@ public final class HardwareIdentity {
         return chip.contains("tensor g5") || chip.contains("tensor g6") ? "powervr" : chip.contains("tensor") ? "mali" : "adreno";
     }
 
+    public String bootId() { return bootId; }
+    public int bootCount() { return bootCount; }
+
     public String macAddress(String interfaceName) {
         if ("wifi".equals(interfaceName)) return wifiMac;
         if ("bluetooth".equals(interfaceName)) return bluetoothMac;
         return computeMacAddress(interfaceName);
     }
 
+    private String computeBootId() {
+        String supplied = value("device.boot_id", "");
+        if (supplied.matches("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")) {
+            return supplied.toLowerCase(Locale.ROOT);
+        }
+        try {
+            StringBuilder seed = new StringBuilder(value("ro.build.fingerprint", marketingName()));
+            String androidId = value("ANDROID_ID", "");
+            if (!androidId.isEmpty()) seed.append(':').append(androidId);
+            String serial = value("ro.serialno", value("ro.boot.serialno", ""));
+            if (!serial.isEmpty()) seed.append(':').append(serial);
+            seed.append(":boot_id");
+            byte[] bytes = MessageDigest.getInstance("SHA-256").digest(seed.toString().getBytes(StandardCharsets.UTF_8));
+            bytes[6] = (byte) ((bytes[6] & 0x0f) | 0x40);
+            bytes[8] = (byte) ((bytes[8] & 0x3f) | 0x80);
+            return String.format(Locale.ROOT,
+                "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+                bytes[0] & 255, bytes[1] & 255, bytes[2] & 255, bytes[3] & 255,
+                bytes[4] & 255, bytes[5] & 255, bytes[6] & 255, bytes[7] & 255,
+                bytes[8] & 255, bytes[9] & 255, bytes[10] & 255, bytes[11] & 255,
+                bytes[12] & 255, bytes[13] & 255, bytes[14] & 255, bytes[15] & 255);
+        } catch (Exception ignored) {
+            return "00000000-0000-4000-8000-000000000001";
+        }
+    }
+
+    private static int computeBootCount(String id) {
+        int hash = id == null ? 1 : Math.abs(id.hashCode());
+        return 1 + (hash % 12);
+    }
+
     private String computeMacAddress(String interfaceName) {
-        String supplied = value("network." + interfaceName + "_mac", "");
+        String supplied = value("device." + interfaceName + "_mac", value("network." + interfaceName + "_mac", ""));
         if (supplied.matches("(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}")) return supplied.toLowerCase(Locale.ROOT);
         try {
             StringBuilder seed = new StringBuilder(value("ro.build.fingerprint", marketingName()));
@@ -385,6 +423,9 @@ public final class HardwareIdentity {
             files.put("/proc/sys/kernel/ostype", "Linux\n");
             files.put("/proc/sys/kernel/hostname", value("kernel.hostname", "localhost") + "\n");
         }
+        if (enabled("boot_id")) {
+            files.put("/proc/sys/kernel/random/boot_id", bootId + "\n");
+        }
         if (enabled("ram")) {
             long total = ramBytes / 1024;
             files.put("/proc/meminfo", "MemTotal:       " + total + " kB\nMemFree:        " + total / 3
@@ -485,7 +526,7 @@ public final class HardwareIdentity {
             files.put("/sys/class/mi_memory/mi_memory_device/ddr/ddr_vendor", value("hardware.ram_vendor", "Configured") + "\n");
             files.put("/proc/vendor_imem/ddr_id", value("hardware.ram_vendor", "Configured") + "-" + ramType() + "\n");
         }
-        if (enabled("network_metadata")) {
+        if (enabled("network_metadata") && enabled("wifi_mac")) {
             files.put("/sys/class/net/wlan0/address", macAddress("wifi") + "\n");
             files.put("/sys/class/net/wifi0/address", macAddress("wifi") + "\n");
         }

@@ -142,6 +142,8 @@
     <string name="settings_choose_color_style">选择颜色风格</string>
     <string name="settings_resolution_title">应用伪装分辨率</string>
     <string name="settings_resolution_summary">默认关闭。强制启用可能导致部分应用显示异常。</string>
+    <string name="settings_auto_randomize_identifiers_title">自动随机生成标识符</string>
+    <string name="settings_auto_randomize_identifiers_summary">创建新配置文件时自动随机生成所有标识符项</string>
     <string name="settings_safe_mode_title">安全模式</string>
     <string name="settings_safe_mode_summary_disabled">为所选应用保留真实 Android 版本以避免闪退。</string>
     <string name="settings_safe_mode_summary_count">已保护 %1$d 个应用</string>
@@ -193,6 +195,12 @@
     <string name="settings_field_gsf_id">GSF ID</string>
     <string name="settings_field_media_drm_id">MediaDrm ID（十六进制）</string>
     <string name="settings_field_app_set_id">App Set ID</string>
+    <string name="settings_field_oaid">OAID（匿名设备标识）</string>
+    <string name="settings_field_boot_id">启动 ID（Boot ID）</string>
+    <string name="settings_field_wifi_mac">Wi-Fi MAC 地址</string>
+    <string name="settings_field_wifi_bssid">Wi-Fi BSSID</string>
+    <string name="settings_field_wifi_ssid">Wi-Fi SSID</string>
+    <string name="settings_field_bluetooth_mac">蓝牙 MAC 地址</string>
     <string name="settings_custom_summary">基于 %1$s 自定义编辑 - %2$s</string>
     <string name="settings_preset_summary">%1$s - %2$s</string>
     <string name="settings_app_info_title">应用信息</string>

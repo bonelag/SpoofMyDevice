@@ -40,6 +40,12 @@ public class ConfigManager {
     public static final String KEY_SPOOF_GSF_ID = "device.gsf_id";
     public static final String KEY_SPOOF_MEDIA_DRM_ID = "device.media_drm_id";
     public static final String KEY_SPOOF_APP_SET_ID = "device.app_set_id";
+    public static final String KEY_SPOOF_OAID = "device.oaid";
+    public static final String KEY_SPOOF_BOOT_ID = "device.boot_id";
+    public static final String KEY_SPOOF_WIFI_MAC = "device.wifi_mac";
+    public static final String KEY_SPOOF_WIFI_BSSID = "device.wifi_bssid";
+    public static final String KEY_SPOOF_WIFI_SSID = "device.wifi_ssid";
+    public static final String KEY_SPOOF_BLUETOOTH_MAC = "device.bluetooth_mac";
     public static final String KEY_SAFE_MODE_PACKAGES = "safe_mode.packages";
     public static final String KEY_DEFAULT_PROFILE_ID = "default_profile_id";
     public static final String KEY_SPOOF_TOGGLE_PREFIX = "spoof.enabled.";
@@ -77,6 +83,12 @@ public class ConfigManager {
     public static final String FIELD_GSF_ID = "gsf_id";
     public static final String FIELD_MEDIA_DRM_ID = "media_drm_id";
     public static final String FIELD_APP_SET_ID = "app_set_id";
+    public static final String FIELD_OAID = "oaid";
+    public static final String FIELD_BOOT_ID = "boot_id";
+    public static final String FIELD_WIFI_MAC = "wifi_mac";
+    public static final String FIELD_WIFI_BSSID = "wifi_bssid";
+    public static final String FIELD_WIFI_SSID = "wifi_ssid";
+    public static final String FIELD_BLUETOOTH_MAC = "bluetooth_mac";
     public static final String FIELD_BASEBAND = "baseband";
     public static final String FIELD_BUILD_USER = "build_user";
     public static final String FIELD_BUILD_HOST = "build_host";
@@ -1156,6 +1168,77 @@ public class ConfigManager {
             return null;
         }
         return getOptionalConfigValue(KEY_SPOOF_APP_SET_ID);
+    }
+
+    public static String getOAID() {
+        if (!isSpoofEnabled(FIELD_OAID)) {
+            return null;
+        }
+        return getOptionalConfigValue(KEY_SPOOF_OAID);
+    }
+
+    public static String getBootId() {
+        if (!isSpoofEnabled(FIELD_BOOT_ID)) {
+            return null;
+        }
+        HardwareIdentity identity = hardwareIdentity();
+        return identity.active ? identity.bootId() : null;
+    }
+
+    public static int getBootCount() {
+        if (!isSpoofEnabled(FIELD_BOOT_ID)) {
+            return -1;
+        }
+        HardwareIdentity identity = hardwareIdentity();
+        return identity.active ? identity.bootCount() : -1;
+    }
+
+    public static String getWifiMac() {
+        if (!isSpoofEnabled(FIELD_WIFI_MAC)) {
+            return null;
+        }
+        HardwareIdentity identity = hardwareIdentity();
+        if (!identity.active || !identity.enabled("network_metadata")) {
+            return null;
+        }
+        return identity.macAddress("wifi");
+    }
+
+    public static String getBluetoothMac() {
+        if (!isSpoofEnabled(FIELD_BLUETOOTH_MAC)) {
+            return null;
+        }
+        HardwareIdentity identity = hardwareIdentity();
+        if (!identity.active || !identity.enabled("network_metadata")) {
+            return null;
+        }
+        return identity.macAddress("bluetooth");
+    }
+
+    public static String getWifiBssid() {
+        if (!isSpoofEnabled(FIELD_WIFI_BSSID)) {
+            return null;
+        }
+        String value = getOptionalConfigValue(KEY_SPOOF_WIFI_BSSID);
+        if (value == null) {
+            return null;
+        }
+        return value.matches("(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}") ? value.toLowerCase(Locale.US) : null;
+    }
+
+    public static String getWifiSsid() {
+        if (!isSpoofEnabled(FIELD_WIFI_SSID)) {
+            return null;
+        }
+        return getOptionalConfigValue(KEY_SPOOF_WIFI_SSID);
+    }
+
+    public static String getDeviceName() {
+        if (!isSpoofEnabled(FIELD_MODEL)) {
+            return null;
+        }
+        HardwareIdentity identity = hardwareIdentity();
+        return identity.active ? identity.marketingName() : null;
     }
 
     public static boolean isConfigAvailable() {

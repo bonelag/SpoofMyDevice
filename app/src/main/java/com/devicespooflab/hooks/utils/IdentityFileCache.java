@@ -14,7 +14,7 @@ import java.util.Map;
 /** Worker-only, versioned cache. A complete generation can be reused across app processes. */
 public final class IdentityFileCache {
     // Bump when generated file/script semantics change so old complete caches cannot be reused.
-    public static final String FORMAT_VERSION = "3";
+    public static final String FORMAT_VERSION = "4";
     private IdentityFileCache() { }
 
     public static final class Prepared {

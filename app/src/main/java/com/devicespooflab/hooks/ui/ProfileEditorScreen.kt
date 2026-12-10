@@ -127,7 +127,6 @@ internal val systemFields = listOf(
     EditorField(ConfigManager.FIELD_BUILD_FLAVOR, R.string.settings_field_build_flavor),
     EditorField(ConfigManager.FIELD_BUILD_PRODUCT, R.string.settings_field_build_product),
     EditorField(ConfigManager.FIELD_BUILD_CHARACTERISTICS, R.string.settings_field_build_characteristics),
-    EditorField(ConfigManager.FIELD_SERIAL_NUMBER, R.string.settings_field_serial_number),
 )
 
 internal val screenFields = listOf(
@@ -152,15 +151,22 @@ internal val networkFields = listOf(
 
 internal val advancedFields = listOf(
     EditorField(ConfigManager.FIELD_ANDROID_ID, R.string.settings_field_device_id),
+    EditorField(ConfigManager.FIELD_SERIAL_NUMBER, R.string.settings_field_serial_number),
+    EditorField(ConfigManager.FIELD_BOOT_ID, R.string.settings_field_boot_id),
     EditorField(ConfigManager.FIELD_IMEI, R.string.settings_field_imei, numeric = true),
     EditorField(ConfigManager.FIELD_MEID, R.string.settings_field_meid),
     EditorField(ConfigManager.FIELD_IMSI, R.string.settings_field_imsi, numeric = true),
     EditorField(ConfigManager.FIELD_ICCID, R.string.settings_field_iccid, numeric = true),
     EditorField(ConfigManager.FIELD_PHONE_NUMBER, R.string.settings_field_phone_number),
     EditorField(ConfigManager.FIELD_GAID, R.string.settings_field_gaid),
+    EditorField(ConfigManager.FIELD_OAID, R.string.settings_field_oaid),
     EditorField(ConfigManager.FIELD_GSF_ID, R.string.settings_field_gsf_id),
     EditorField(ConfigManager.FIELD_MEDIA_DRM_ID, R.string.settings_field_media_drm_id),
     EditorField(ConfigManager.FIELD_APP_SET_ID, R.string.settings_field_app_set_id),
+    EditorField(ConfigManager.FIELD_WIFI_MAC, R.string.settings_field_wifi_mac),
+    EditorField(ConfigManager.FIELD_WIFI_BSSID, R.string.settings_field_wifi_bssid),
+    EditorField(ConfigManager.FIELD_WIFI_SSID, R.string.settings_field_wifi_ssid),
+    EditorField(ConfigManager.FIELD_BLUETOOTH_MAC, R.string.settings_field_bluetooth_mac),
 )
 
 @Composable
@@ -221,6 +227,7 @@ fun ProfileEditorScreen(
     ) { contentPadding ->
         ProfileEditorForm(
             appState = appState,
+            creating = creating,
             scaffoldPadding = contentPadding,
             profileName = profileName,
             onProfileNameChange = onProfileNameChange,
@@ -270,6 +277,7 @@ private fun ProfileEditorScaffold(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 fun ProfileEditorForm(
     appState: SpoofAppState,
+    creating: Boolean,
     scaffoldPadding: PaddingValues,
     profileName: String,
     onProfileNameChange: (String) -> Unit,
@@ -316,6 +324,7 @@ fun ProfileEditorForm(
                 )
                 PresetSelector(
                     appState = appState,
+                    randomizeOnSelect = creating && appState.autoRandomizeIdentifiersEnabled,
                     onPresetSelected = { preset ->
                         if (profileName.isBlank()) {
                             onProfileNameChange(preset.displayName)
@@ -485,6 +494,7 @@ fun ProfileEditorForm(
 @OptIn(ExperimentalMaterial3Api::class)
 private fun PresetSelector(
     appState: SpoofAppState,
+    randomizeOnSelect: Boolean = false,
     onPresetSelected: ((DevicePreset) -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -550,7 +560,7 @@ private fun PresetSelector(
                             }
                         },
                         onClick = {
-                            editor.selectPreset(preset)
+                            editor.selectPreset(preset, randomizeIdentifiers = randomizeOnSelect)
                             onPresetSelected?.invoke(preset)
                             keyboard?.hide()
                             expanded = false

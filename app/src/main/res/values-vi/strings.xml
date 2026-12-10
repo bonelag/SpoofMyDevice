@@ -142,6 +142,8 @@
     <string name="settings_choose_color_style">Chọn bảng màu</string>
     <string name="settings_resolution_title">Áp dụng độ phân giải giả lập</string>
     <string name="settings_resolution_summary">Mặc định tắt. Một số ứng dụng có thể gặp lỗi khi ép độ phân giải.</string>
+    <string name="settings_auto_randomize_identifiers_title">Tự tạo định danh ngẫu nhiên</string>
+    <string name="settings_auto_randomize_identifiers_summary">Tự động tạo ngẫu nhiên các mục định danh khi tạo profile mới</string>
     <string name="settings_safe_mode_title">Chế độ an toàn</string>
     <string name="settings_safe_mode_summary_disabled">Giữ phiên bản Android thật cho ứng dụng được chọn để tránh lỗi.</string>
     <string name="settings_safe_mode_summary_count">Đang bảo vệ %1$d ứng dụng</string>
@@ -198,6 +200,12 @@
     <string name="settings_field_gsf_id">ID GSF</string>
     <string name="settings_field_media_drm_id">ID MediaDrm (hex)</string>
     <string name="settings_field_app_set_id">ID nhóm ứng dụng (App Set ID)</string>
+    <string name="settings_field_oaid">OAID (ID quảng cáo ẩn danh)</string>
+    <string name="settings_field_boot_id">Boot ID</string>
+    <string name="settings_field_wifi_mac">Địa chỉ MAC Wi-Fi</string>
+    <string name="settings_field_wifi_bssid">Wi-Fi BSSID</string>
+    <string name="settings_field_wifi_ssid">Tên mạng Wi-Fi (SSID)</string>
+    <string name="settings_field_bluetooth_mac">Địa chỉ MAC Bluetooth</string>
     <string name="settings_field_soc_model">Mẫu SoC</string>
     <string name="settings_field_soc_manufacturer">Nhà sản xuất SoC</string>
     <string name="settings_field_cpu_abi">ABI CPU chính</string>

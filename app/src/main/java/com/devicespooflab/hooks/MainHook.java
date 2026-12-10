@@ -21,6 +21,7 @@ import com.devicespooflab.hooks.hooks.IdentitySurfaceHooks;
 import com.devicespooflab.hooks.hooks.JavaSystemPropertyHooks;
 import com.devicespooflab.hooks.hooks.LocaleHooks;
 import com.devicespooflab.hooks.hooks.MediaDrmHooks;
+import com.devicespooflab.hooks.hooks.OaidHooks;
 import com.devicespooflab.hooks.hooks.OpenGLHooks;
 import com.devicespooflab.hooks.hooks.PackageManagerHooks;
 import com.devicespooflab.hooks.hooks.SettingsHooks;
@@ -246,6 +247,13 @@ public final class MainHook {
             XposedBridge.log(TAG + ": AdvertisingIdHooks loaded");
         } catch (Throwable throwable) {
             XposedBridge.log(TAG + ": AdvertisingIdHooks failed: " + throwable.getMessage());
+        }
+
+        try {
+            OaidHooks.hook(lpparam);
+            XposedBridge.log(TAG + ": OaidHooks loaded");
+        } catch (Throwable throwable) {
+            XposedBridge.log(TAG + ": OaidHooks failed: " + throwable.getMessage());
         }
 
         if (REAL_SDK_INT >= 30) {

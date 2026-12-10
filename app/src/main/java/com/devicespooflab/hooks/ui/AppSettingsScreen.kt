@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.outlined.AspectRatio
@@ -245,7 +246,7 @@ fun AppSettingsScreen(appState: SpoofAppState, scaffoldPadding: PaddingValues) {
         item {
             ConnectedSettingsRow(
                 index = 0,
-                count = 2,
+                count = 3,
                 title = stringResource(R.string.settings_resolution_title),
                 summary = stringResource(R.string.settings_resolution_summary),
                 icon = Icons.Outlined.AspectRatio,
@@ -256,7 +257,18 @@ fun AppSettingsScreen(appState: SpoofAppState, scaffoldPadding: PaddingValues) {
         item {
             ConnectedSettingsRow(
                 index = 1,
-                count = 2,
+                count = 3,
+                title = stringResource(R.string.settings_auto_randomize_identifiers_title),
+                summary = stringResource(R.string.settings_auto_randomize_identifiers_summary),
+                icon = Icons.Filled.Casino,
+                checked = appState.autoRandomizeIdentifiersEnabled,
+                onCheckedChange = appState::updateAutoRandomizeIdentifiers,
+            )
+        }
+        item {
+            ConnectedSettingsRow(
+                index = 2,
+                count = 3,
                 title = stringResource(R.string.settings_safe_mode_title),
                 summary = if (appState.safeModePackages().isEmpty()) {
                     stringResource(R.string.settings_safe_mode_summary_disabled)

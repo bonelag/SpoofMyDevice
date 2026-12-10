@@ -656,6 +656,65 @@ void proxy_vk_properties2(VkPhysicalDevice device, VkPhysicalDeviceProperties2 *
     auto snapshot = state(); if (properties != nullptr) patch_vulkan(&properties->properties, *snapshot);
 }
 
+struct SmdMediaDrmByteArray {
+    const uint8_t *ptr;
+    size_t length;
+};
+int hex_nibble(char ch) noexcept {
+    if (ch >= '0' && ch <= '9') return ch - '0';
+    if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
+    if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
+    return -1;
+}
+std::string decode_hex_bytes(std::string_view hex) {
+    std::string cleaned;
+    cleaned.reserve(hex.size());
+    for (char ch : hex) {
+        if (hex_nibble(ch) >= 0) cleaned.push_back(ch);
+    }
+    if (cleaned.size() < 2 || (cleaned.size() & 1u) != 0) return {};
+    std::string bytes;
+    bytes.reserve(cleaned.size() / 2);
+    for (size_t index = 0; index < cleaned.size(); index += 2) {
+        int hi = hex_nibble(cleaned[index]);
+        int lo = hex_nibble(cleaned[index + 1]);
+        if (hi < 0 || lo < 0) return {};
+        bytes.push_back(static_cast<char>((hi << 4) | lo));
+    }
+    return bytes;
+}
+const std::string *permanent_bytes(std::string_view key, const std::string &bytes) {
+    std::lock_guard<std::mutex> lock(strings_mutex);
+    auto found = permanent_strings.find(key);
+    if (found == permanent_strings.end()) {
+        std::string owned_key(key);
+        found = permanent_strings.emplace(std::move(owned_key), std::make_unique<std::string>(bytes)).first;
+    }
+    return found->second.get();
+}
+int proxy_mediadrm_get_property_byte_array(void *drm, const char *property_name, SmdMediaDrmByteArray *property_value) {
+    smd::NativeHookGuard call;
+    SHADOWHOOK_STACK_SCOPE();
+    if (!call.primary()) return SHADOWHOOK_CALL_PREV(proxy_mediadrm_get_property_byte_array, drm, property_name, property_value);
+    int status = SHADOWHOOK_CALL_PREV(proxy_mediadrm_get_property_byte_array, drm, property_name, property_value);
+    if (status == 0 && property_name != nullptr && property_value != nullptr && eligible()
+        && std::strcmp(property_name, "deviceUniqueId") == 0) {
+        auto snapshot = state();
+        const auto *active = get(*snapshot, "identity.mediadrm.enabled");
+        const auto *hex = get(*snapshot, "identity.mediadrm.id");
+        if (active != nullptr && *active == "true" && hex != nullptr && !hex->empty()) {
+            std::string decoded = decode_hex_bytes(*hex);
+            if (!decoded.empty()) {
+                std::string cache_key = std::string("mediadrm:") + *hex;
+                const std::string *stored = permanent_bytes(cache_key, decoded);
+                property_value->ptr = reinterpret_cast<const uint8_t *>(stored->data());
+                property_value->length = stored->size();
+            }
+        }
+    }
+    return status;
+}
+
 void *hook(const char *library, const char *name, void *replacement, void **original = nullptr) {
     // Bionic exposes multiple names at one address (open/open64, stat/stat64).
     // Register one proxy per address so shared-mode aliases do not create duplicate chains.
@@ -733,6 +792,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_devicespooflab_hooks_utils_Native
     hook("libGLESv2.so", "glGetString", reinterpret_cast<void *>(proxy_gl_get_string));
     hook("libvulkan.so", "vkGetPhysicalDeviceProperties", reinterpret_cast<void *>(proxy_vk_properties));
     hook("libvulkan.so", "vkGetPhysicalDeviceProperties2", reinterpret_cast<void *>(proxy_vk_properties2));
+    hook("libmediandk.so", "AMediaDrm_getPropertyByteArray", reinterpret_cast<void *>(proxy_mediadrm_get_property_byte_array));
     return success ? JNI_TRUE : JNI_FALSE;
 }
 extern "C" JNIEXPORT void JNICALL Java_com_devicespooflab_hooks_utils_NativeIdentity_nativePublish(JNIEnv *environment, jclass,
