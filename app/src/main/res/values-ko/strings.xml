@@ -103,6 +103,12 @@
     <string name="settings_preset_source_updated">프리셋 소스가 업데이트되었습니다.</string>
     <string name="settings_preset_source_empty">현재 소스 URL에서 원격 프리셋을 찾지 못했습니다.</string>
     <string name="settings_preset_source_failed">프리셋 소스 업데이트에 실패했습니다.</string>
+    <string name="settings_preset_update_title">프리셋 업데이트</string>
+    <string name="settings_preset_cache_summary">%1$d개 캐시됨 • 업데이트 %2$s</string>
+    <string name="settings_preset_cache_empty">오프라인 캐시 없음 • 탭하여 다운로드</string>
+    <string name="settings_preset_updating">프리셋 업데이트 중…</string>
+    <string name="settings_preset_updated_count">%1$d개 프리셋을 업데이트하여 캐시했습니다.</string>
+    <string name="preset_picker_update">업데이트</string>
     <string name="settings_system_colors_title">시스템 색상 사용</string>
     <string name="settings_system_colors_summary">가능한 경우 시스템의 Material You 색상을 사용합니다.</string>
     <string name="settings_color_style_title">컬러 스타일</string>

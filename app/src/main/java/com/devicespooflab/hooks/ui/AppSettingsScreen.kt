@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -273,11 +274,22 @@ fun AppSettingsScreen(appState: SpoofAppState, scaffoldPadding: PaddingValues) {
         item {
             ConnectedSettingsRow(
                 index = 0,
-                count = 1,
+                count = 2,
                 title = stringResource(R.string.settings_preset_source_title),
                 summary = AppSettingsStore.getPresetSourceUrl(context),
                 icon = Icons.Outlined.Link,
                 onClick = { presetSourceDialog.value = true },
+            )
+        }
+        item {
+            ConnectedSettingsRow(
+                index = 1,
+                count = 2,
+                title = stringResource(R.string.settings_preset_update_title),
+                summary = appState.presetCacheSummary(context),
+                icon = Icons.Outlined.Sync,
+                loading = appState.refreshingPresets,
+                onClick = { scope.launch { appState.refreshRemotePresets(true) } },
             )
         }
 

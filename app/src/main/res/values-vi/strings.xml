@@ -103,6 +103,12 @@
     <string name="settings_preset_source_updated">Đã cập nhật nguồn mẫu thiết bị.</string>
     <string name="settings_preset_source_empty">Không tìm thấy mẫu thiết bị tại URL nguồn hiện tại.</string>
     <string name="settings_preset_source_failed">Không thể cập nhật nguồn mẫu thiết bị.</string>
+    <string name="settings_preset_update_title">Cập nhật mẫu thiết bị</string>
+    <string name="settings_preset_cache_summary">Đã lưu đệm %1$d mẫu • Cập nhật %2$s</string>
+    <string name="settings_preset_cache_empty">Chưa có bộ nhớ đệm ngoại tuyến • Nhấn để tải</string>
+    <string name="settings_preset_updating">Đang cập nhật mẫu thiết bị…</string>
+    <string name="settings_preset_updated_count">Đã cập nhật và lưu đệm %1$d mẫu thiết bị.</string>
+    <string name="preset_picker_update">Cập nhật</string>
     <string name="settings_system_colors_title">Dùng màu hệ thống</string>
     <string name="settings_system_colors_summary">Dùng màu Material You của hệ thống khi có hỗ trợ.</string>
     <string name="settings_color_style_title">Bảng màu</string>

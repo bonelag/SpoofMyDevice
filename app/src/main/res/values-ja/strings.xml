@@ -103,6 +103,12 @@
     <string name="settings_preset_source_updated">プリセットソースを更新しました。</string>
     <string name="settings_preset_source_empty">現在のソース URL にリモートプリセットが見つかりませんでした。</string>
     <string name="settings_preset_source_failed">プリセットソースの更新に失敗しました。</string>
+    <string name="settings_preset_update_title">プリセットを更新</string>
+    <string name="settings_preset_cache_summary">%1$d 件キャッシュ済み • 更新 %2$s</string>
+    <string name="settings_preset_cache_empty">オフラインキャッシュ未保存 • タップして取得</string>
+    <string name="settings_preset_updating">プリセットを更新中…</string>
+    <string name="settings_preset_updated_count">%1$d 件のプリセットを更新してキャッシュしました。</string>
+    <string name="preset_picker_update">更新</string>
     <string name="settings_system_colors_title">システムカラーを使用</string>
     <string name="settings_system_colors_summary">利用可能な場合はシステムの Material You カラーを使用します。</string>
     <string name="settings_color_style_title">カラースタイル</string>

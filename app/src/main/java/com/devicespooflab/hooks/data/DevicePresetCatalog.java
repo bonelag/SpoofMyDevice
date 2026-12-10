@@ -6,6 +6,7 @@ import android.telephony.TelephonyManager;
 import android.util.DisplayMetrics;
 
 import com.devicespooflab.hooks.R;
+import com.devicespooflab.hooks.utils.AtomicProfileStateWriter;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -13,7 +14,6 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -37,22 +37,139 @@ public class DevicePresetCatalog {
     private static final int CONNECT_TIMEOUT_MS = 8000;
     private static final int READ_TIMEOUT_MS = 12000;
 
+    private static final Object MEMORY_CACHE_LOCK = new Object();
+    private static String memoryCachePath;
+    private static long memoryCacheModified = -1L;
+    private static long memoryCacheLength = -1L;
+    private static List<DevicePreset> memoryCachedRemotePresets;
+    private static CacheInfo memoryCacheInfo;
+
+    public static final class CacheInfo {
+        private final int presetCount;
+        private final long updatedAtMillis;
+        private final String sourceUrl;
+
+        public CacheInfo(int presetCount, long updatedAtMillis, String sourceUrl) {
+            this.presetCount = Math.max(0, presetCount);
+            this.updatedAtMillis = Math.max(0L, updatedAtMillis);
+            this.sourceUrl = sourceUrl == null ? "" : sourceUrl;
+        }
+
+        public int getPresetCount() {
+            return presetCount;
+        }
+
+        public long getUpdatedAtMillis() {
+            return updatedAtMillis;
+        }
+
+        public String getSourceUrl() {
+            return sourceUrl;
+        }
+
+        public boolean hasCache() {
+            return presetCount > 0;
+        }
+    }
+
+    public static final class RefreshResult {
+        private final List<DevicePreset> presets;
+        private final int remoteCount;
+        private final boolean updatedFromNetwork;
+        private final long updatedAtMillis;
+        private final String sourceUrl;
+
+        public RefreshResult(
+            List<DevicePreset> presets,
+            int remoteCount,
+            boolean updatedFromNetwork,
+            long updatedAtMillis,
+            String sourceUrl
+        ) {
+            this.presets = presets;
+            this.remoteCount = Math.max(0, remoteCount);
+            this.updatedFromNetwork = updatedFromNetwork;
+            this.updatedAtMillis = Math.max(0L, updatedAtMillis);
+            this.sourceUrl = sourceUrl == null ? "" : sourceUrl;
+        }
+
+        public List<DevicePreset> getPresets() {
+            return presets;
+        }
+
+        public int getRemoteCount() {
+            return remoteCount;
+        }
+
+        public boolean isUpdatedFromNetwork() {
+            return updatedFromNetwork;
+        }
+
+        public long getUpdatedAtMillis() {
+            return updatedAtMillis;
+        }
+
+        public String getSourceUrl() {
+            return sourceUrl;
+        }
+    }
+
     public List<DevicePreset> load(Context context) {
         List<DevicePreset> cachedPresets = loadFromCache(context);
         return withCurrentDevicePreset(context, cachedPresets);
     }
 
+    public boolean hasCachedPresets(Context context) {
+        return readCacheInfo(context).hasCache();
+    }
+
+    public CacheInfo readCacheInfo(Context context) {
+        if (context == null) {
+            return new CacheInfo(0, 0L, "");
+        }
+        File cacheFile = getCacheFile(context);
+        synchronized (MEMORY_CACHE_LOCK) {
+            if (isMemoryCacheValidLocked(cacheFile) && memoryCacheInfo != null) {
+                return memoryCacheInfo;
+            }
+        }
+        return readCacheInfoFromFile(cacheFile);
+    }
+
     public List<DevicePreset> refreshRemote(Context context, String sourceUrl) {
+        return refreshRemoteDetailed(context, sourceUrl).getPresets();
+    }
+
+    public RefreshResult refreshRemoteDetailed(Context context, String sourceUrl) {
+        String normalizedSource = sourceUrl == null ? "" : sourceUrl.trim();
         try {
-            JSONArray normalizedArray = fetchRemotePresetArray(sourceUrl);
+            JSONArray normalizedArray = fetchRemotePresetArray(normalizedSource);
             List<DevicePreset> presets = parsePresetArray(normalizedArray);
             if (!presets.isEmpty()) {
-                writeCache(context, sourceUrl, normalizedArray);
-                return withCurrentDevicePreset(context, presets);
+                long updatedAt = System.currentTimeMillis();
+                File cacheFile = getCacheFile(context);
+                writeCacheToFile(cacheFile, normalizedSource, normalizedArray, updatedAt);
+                CacheInfo info = new CacheInfo(presets.size(), updatedAt, normalizedSource);
+                updateMemoryCache(cacheFile, presets, info);
+                return new RefreshResult(
+                    withCurrentDevicePreset(context, presets),
+                    presets.size(),
+                    true,
+                    updatedAt,
+                    normalizedSource
+                );
             }
         } catch (Exception ignored) {
         }
-        return withCurrentDevicePreset(context, loadFromCache(context));
+        List<DevicePreset> cached = loadFromCache(context);
+        CacheInfo existing = readCacheInfo(context);
+        return new RefreshResult(
+            withCurrentDevicePreset(context, cached),
+            existing.getPresetCount(),
+            false,
+            existing.getUpdatedAtMillis(),
+            existing.getSourceUrl()
+        );
     }
 
     public List<DevicePreset> localizeCurrentDevicePreset(Context context, List<DevicePreset> presets) {
@@ -61,26 +178,103 @@ public class DevicePresetCatalog {
 
     private List<DevicePreset> loadFromCache(Context context) {
         File cacheFile = getCacheFile(context);
-        if (!cacheFile.exists()) {
+        synchronized (MEMORY_CACHE_LOCK) {
+            if (isMemoryCacheValidLocked(cacheFile) && memoryCachedRemotePresets != null) {
+                return new ArrayList<>(memoryCachedRemotePresets);
+            }
+        }
+        List<DevicePreset> parsed = loadPresetsFromFile(cacheFile);
+        CacheInfo info = readCacheInfoFromFile(cacheFile);
+        if (cacheFile.isFile()) {
+            updateMemoryCache(cacheFile, parsed, info);
+        }
+        return parsed;
+    }
+
+    static List<DevicePreset> loadPresetsFromFile(File cacheFile) {
+        if (cacheFile == null || !cacheFile.isFile()) {
             return Collections.emptyList();
         }
         try (InputStream inputStream = new FileInputStream(cacheFile)) {
-            JSONArray array = extractPresetArray(readFully(inputStream));
-            return parsePresetArray(array);
+            JSONArray array = extractPresetArrayStatic(readFullyStatic(inputStream));
+            return new DevicePresetCatalog().parsePresetArray(array);
         } catch (Exception ignored) {
             return Collections.emptyList();
         }
     }
 
-    private void writeCache(Context context, String sourceUrl, JSONArray array) {
-        try (FileOutputStream outputStream = new FileOutputStream(getCacheFile(context), false)) {
-            JSONObject payload = new JSONObject();
-            payload.put(CACHE_KEY_SOURCE_URL, sourceUrl == null ? "" : sourceUrl);
-            payload.put(CACHE_KEY_UPDATED_AT, System.currentTimeMillis());
-            payload.put(CACHE_KEY_PRESETS, array);
-            outputStream.write(payload.toString(2).getBytes(StandardCharsets.UTF_8));
-        } catch (Exception ignored) {
+    static CacheInfo readCacheInfoFromFile(File cacheFile) {
+        if (cacheFile == null || !cacheFile.isFile()) {
+            return new CacheInfo(0, 0L, "");
         }
+        try (InputStream inputStream = new FileInputStream(cacheFile)) {
+            String raw = readFullyStatic(inputStream);
+            String trimmed = raw == null ? "" : raw.trim();
+            if (trimmed.isEmpty()) {
+                return new CacheInfo(0, 0L, "");
+            }
+            if (trimmed.startsWith("[")) {
+                JSONArray array = new JSONArray(trimmed);
+                return new CacheInfo(array.length(), cacheFile.lastModified(), "");
+            }
+            JSONObject payload = new JSONObject(trimmed);
+            JSONArray presets = payload.optJSONArray(CACHE_KEY_PRESETS);
+            int count = presets == null ? 0 : presets.length();
+            long updatedAt = payload.optLong(CACHE_KEY_UPDATED_AT, cacheFile.lastModified());
+            String sourceUrl = payload.optString(CACHE_KEY_SOURCE_URL, "");
+            return new CacheInfo(count, updatedAt, sourceUrl);
+        } catch (Exception ignored) {
+            return new CacheInfo(0, 0L, "");
+        }
+    }
+
+    static void writeCacheToFile(File cacheFile, String sourceUrl, JSONArray array, long updatedAtMillis) throws Exception {
+        JSONObject payload = new JSONObject();
+        payload.put(CACHE_KEY_SOURCE_URL, sourceUrl == null ? "" : sourceUrl);
+        payload.put(CACHE_KEY_UPDATED_AT, updatedAtMillis);
+        payload.put(CACHE_KEY_PRESETS, array);
+        AtomicProfileStateWriter.write(cacheFile, payload.toString(2), false);
+    }
+
+    private static boolean isMemoryCacheValidLocked(File cacheFile) {
+        return cacheFile != null
+            && cacheFile.isFile()
+            && cacheFile.getAbsolutePath().equals(memoryCachePath)
+            && cacheFile.lastModified() == memoryCacheModified
+            && cacheFile.length() == memoryCacheLength;
+    }
+
+    private static void updateMemoryCache(File cacheFile, List<DevicePreset> presets, CacheInfo info) {
+        if (cacheFile == null || !cacheFile.isFile()) {
+            return;
+        }
+        synchronized (MEMORY_CACHE_LOCK) {
+            memoryCachePath = cacheFile.getAbsolutePath();
+            memoryCacheModified = cacheFile.lastModified();
+            memoryCacheLength = cacheFile.length();
+            memoryCachedRemotePresets = Collections.unmodifiableList(new ArrayList<>(presets));
+            memoryCacheInfo = info;
+        }
+    }
+
+    private static JSONArray extractPresetArrayStatic(String rawJson) throws Exception {
+        String trimmed = rawJson == null ? "" : rawJson.trim();
+        if (trimmed.startsWith("[")) {
+            return new JSONArray(trimmed);
+        }
+        JSONObject payload = new JSONObject(trimmed);
+        JSONArray presets = payload.optJSONArray(CACHE_KEY_PRESETS);
+        return presets == null ? new JSONArray() : presets;
+    }
+
+    private static String readFullyStatic(InputStream inputStream) throws Exception {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] buffer = new byte[4096];
+        int read;
+        while ((read = inputStream.read(buffer)) != -1) {
+            output.write(buffer, 0, read);
+        }
+        return output.toString(StandardCharsets.UTF_8.name());
     }
 
     private File getCacheFile(Context context) {

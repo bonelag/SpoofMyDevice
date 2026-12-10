@@ -4,7 +4,7 @@
 
 **Per-application Android device-profile spoofing for Xposed-compatible runtimes.**
 
-[![Version](https://img.shields.io/badge/version-2.1.0-4f46e5)](https://github.com/bonelag/SpoofMyDevice/releases)
+[![Version](https://img.shields.io/badge/version-2.1.1-4f46e5)](https://github.com/bonelag/SpoofMyDevice/releases)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android&logoColor=white)](#requirements)
 [![Xposed API](https://img.shields.io/badge/Xposed_API-93%2B-f97316)](#requirements)
 [![Java](https://img.shields.io/badge/Java-17-007396?logo=openjdk&logoColor=white)](#build-from-source)

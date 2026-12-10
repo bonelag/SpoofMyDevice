@@ -3,6 +3,7 @@ package com.devicespooflab.hooks.data;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.os.Build;
 
 import com.devicespooflab.hooks.utils.ConfigManager;
@@ -18,8 +19,10 @@ import com.devicespooflab.hooks.utils.AtomicProfileStateWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -106,6 +109,15 @@ public final class AppProfileStore {
     private State loadLocked(Context context) throws Exception {
         String content = readFile(getStoreFile(context));
         State state = parse(content);
+        State reconciled = pruneMissingViaPackageManager(context, state);
+        if (reconciled != state) {
+            try {
+                saveLocked(context, reconciled, false);
+            } catch (Throwable error) {
+                android.util.Log.w("SpoofMyDevice", "Failed to persist pruned profile state during load", error);
+            }
+            return reconciled;
+        }
         try {
             boolean lsposedShared = exportToSharedPreferences(context, state, content);
             exportToSharedTmp(context, content, lsposedShared, false);
@@ -113,6 +125,245 @@ public final class AppProfileStore {
             android.util.Log.w("SpoofMyDevice", "Shared profile export failed during load", error);
         }
         return state;
+    }
+
+    public State removePackageAssignment(Context context, String packageName) throws Exception {
+        if (context == null || packageName == null || packageName.trim().isEmpty()) {
+            return null;
+        }
+        synchronized (STATE_IO_LOCK) {
+            File storeFile = getStoreFile(context);
+            if (!storeFile.exists()) {
+                return null;
+            }
+            State current = parse(readFile(storeFile));
+            State updated = removePackageConfig(current, packageName);
+            if (updated != current) {
+                saveLocked(context, updated, false);
+            }
+            return updated;
+        }
+    }
+
+    public State pruneUninstalledAssignments(Context context, Set<String> installedPackages) throws Exception {
+        if (context == null || installedPackages == null || installedPackages.isEmpty()) {
+            return null;
+        }
+        synchronized (STATE_IO_LOCK) {
+            File storeFile = getStoreFile(context);
+            if (!storeFile.exists()) {
+                return null;
+            }
+            State current = parse(readFile(storeFile));
+            State pruned = pruneAssignments(current, installedPackages);
+            if (pruned != current) {
+                saveLocked(context, pruned, false);
+            }
+            return pruned;
+        }
+    }
+
+    public State pruneUninstalledPackages(Context context) throws Exception {
+        if (context == null) {
+            return null;
+        }
+        synchronized (STATE_IO_LOCK) {
+            File storeFile = getStoreFile(context);
+            if (!storeFile.exists()) {
+                return null;
+            }
+            State current = parse(readFile(storeFile));
+            State pruned = pruneMissingViaPackageManager(context, current);
+            if (pruned != current) {
+                saveLocked(context, pruned, false);
+            }
+            return pruned;
+        }
+    }
+
+    /** Removes a single uninstalled package from assignments and safe-mode list. */
+    public static State removePackageConfig(State state, String packageName) {
+        if (state == null || packageName == null) {
+            return state;
+        }
+        String normalized = packageName.trim();
+        if (normalized.isEmpty()) {
+            return state;
+        }
+        Map<String, String> assignments = state.getAssignments();
+        boolean assignmentChanged = assignments.remove(normalized) != null;
+
+        Map<String, String> globalProperties = state.getGlobalProperties();
+        boolean safeModeChanged = removeFromSafeModePackages(globalProperties, normalized);
+
+        if (!assignmentChanged && !safeModeChanged) {
+            return state;
+        }
+        return new State(state.getProfiles(), assignments, globalProperties);
+    }
+
+    /** Removes any configured packages absent from installedPackages; no-op if installedPackages is empty. */
+    public static State pruneAssignments(State state, Set<String> installedPackages) {
+        if (state == null || installedPackages == null || installedPackages.isEmpty()) {
+            return state;
+        }
+        Map<String, String> originalAssignments = state.getAssignments();
+        Map<String, String> filteredAssignments = new LinkedHashMap<>();
+        boolean assignmentChanged = false;
+        for (Map.Entry<String, String> entry : originalAssignments.entrySet()) {
+            String pkg = entry.getKey();
+            if (pkg != null && installedPackages.contains(pkg)) {
+                filteredAssignments.put(pkg, entry.getValue());
+            } else {
+                assignmentChanged = true;
+            }
+        }
+
+        Map<String, String> globalProperties = state.getGlobalProperties();
+        boolean safeModeChanged = retainSafeModePackages(globalProperties, installedPackages);
+
+        if (!assignmentChanged && !safeModeChanged) {
+            return state;
+        }
+        return new State(state.getProfiles(), filteredAssignments, globalProperties);
+    }
+
+    private static State pruneMissingViaPackageManager(Context context, State state) {
+        if (context == null || state == null) {
+            return state;
+        }
+        Map<String, String> assignments = state.getAssignments();
+        List<String> safeModePackages = parseSafeModePackages(
+            state.getGlobalProperties().get(ConfigManager.KEY_SAFE_MODE_PACKAGES)
+        );
+        if (assignments.isEmpty() && safeModePackages.isEmpty()) {
+            return state;
+        }
+        PackageManager pm;
+        try {
+            pm = context.getPackageManager();
+            if (pm == null || !isPackageInstalled(pm, context.getPackageName())) {
+                return state;
+            }
+        } catch (Throwable ignored) {
+            return state;
+        }
+
+        Set<String> presentPackages = new LinkedHashSet<>();
+        Set<String> candidates = new LinkedHashSet<>(assignments.keySet());
+        candidates.addAll(safeModePackages);
+        for (String pkg : candidates) {
+            if (pkg == null || pkg.trim().isEmpty()) {
+                continue;
+            }
+            if (isPackageInstalledOrUncertain(pm, pkg)) {
+                presentPackages.add(pkg);
+            }
+        }
+        if (presentPackages.size() == candidates.size()) {
+            return state;
+        }
+        if (presentPackages.isEmpty()) {
+            // Every configured package was verified missing via NameNotFoundException while self exists.
+            Map<String, String> globalProperties = state.getGlobalProperties();
+            globalProperties.remove(ConfigManager.KEY_SAFE_MODE_PACKAGES);
+            return new State(state.getProfiles(), new LinkedHashMap<String, String>(), globalProperties);
+        }
+        return pruneAssignments(state, presentPackages);
+    }
+
+    private static boolean isPackageInstalled(PackageManager pm, String packageName) {
+        if (pm == null || packageName == null || packageName.isEmpty()) {
+            return false;
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0));
+            } else {
+                pm.getApplicationInfo(packageName, 0);
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isPackageInstalledOrUncertain(PackageManager pm, String packageName) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0));
+            } else {
+                pm.getApplicationInfo(packageName, 0);
+            }
+            return true;
+        } catch (PackageManager.NameNotFoundException uninstalled) {
+            return false;
+        } catch (Throwable transientError) {
+            // Preserve assignments on transient Binder/PM failures rather than deleting them.
+            return true;
+        }
+    }
+
+    private static List<String> parseSafeModePackages(String raw) {
+        List<String> result = new ArrayList<>();
+        if (raw == null || raw.trim().isEmpty()) {
+            return result;
+        }
+        for (String part : raw.split("[,\\n]")) {
+            String trimmed = part.trim();
+            if (!trimmed.isEmpty() && !result.contains(trimmed)) {
+                result.add(trimmed);
+            }
+        }
+        return result;
+    }
+
+    private static boolean removeFromSafeModePackages(Map<String, String> globalProperties, String packageName) {
+        String raw = globalProperties.get(ConfigManager.KEY_SAFE_MODE_PACKAGES);
+        List<String> packages = parseSafeModePackages(raw);
+        if (!packages.remove(packageName)) {
+            return false;
+        }
+        if (packages.isEmpty()) {
+            globalProperties.remove(ConfigManager.KEY_SAFE_MODE_PACKAGES);
+        } else {
+            globalProperties.put(ConfigManager.KEY_SAFE_MODE_PACKAGES, joinCsv(packages));
+        }
+        return true;
+    }
+
+    private static boolean retainSafeModePackages(Map<String, String> globalProperties, Set<String> installedPackages) {
+        String raw = globalProperties.get(ConfigManager.KEY_SAFE_MODE_PACKAGES);
+        List<String> original = parseSafeModePackages(raw);
+        if (original.isEmpty()) {
+            return false;
+        }
+        List<String> kept = new ArrayList<>();
+        for (String pkg : original) {
+            if (installedPackages.contains(pkg)) {
+                kept.add(pkg);
+            }
+        }
+        if (kept.size() == original.size()) {
+            return false;
+        }
+        if (kept.isEmpty()) {
+            globalProperties.remove(ConfigManager.KEY_SAFE_MODE_PACKAGES);
+        } else {
+            globalProperties.put(ConfigManager.KEY_SAFE_MODE_PACKAGES, joinCsv(kept));
+        }
+        return true;
+    }
+
+    private static String joinCsv(List<String> values) {
+        StringBuilder builder = new StringBuilder();
+        for (int index = 0; index < values.size(); index++) {
+            if (index > 0) {
+                builder.append(',');
+            }
+            builder.append(values.get(index));
+        }
+        return builder.toString();
     }
 
     public void save(Context context, State state) throws Exception {

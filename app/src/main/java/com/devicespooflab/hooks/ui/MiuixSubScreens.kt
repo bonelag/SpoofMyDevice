@@ -357,6 +357,7 @@ private fun MiuixPresetSelector(
     val editor = appState.editor
     var expanded by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
+    val scope = rememberCoroutineScope()
     val selectedLabel = appState.presets.firstOrNull { it.id == editor.selectedPresetId }?.displayName.orEmpty()
 
     Box(
@@ -416,8 +417,31 @@ private fun MiuixPresetSelector(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (appState.refreshingPresets) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                size = 16.dp,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.settings_preset_updating),
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                    } else {
+                        TextButton(
+                            text = stringResource(R.string.preset_picker_update),
+                            onClick = { scope.launch { appState.refreshRemotePresets(true) } },
+                        )
+                    }
                     TextButton(
                         text = stringResource(android.R.string.cancel),
                         onClick = { expanded = false },

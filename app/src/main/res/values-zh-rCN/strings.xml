@@ -103,6 +103,12 @@
     <string name="settings_preset_source_updated">预设源已更新。</string>
     <string name="settings_preset_source_empty">当前源 URL 未找到远程预设。</string>
     <string name="settings_preset_source_failed">更新预设源失败。</string>
+    <string name="settings_preset_update_title">更新预设</string>
+    <string name="settings_preset_cache_summary">已缓存 %1$d 项 • 更新于 %2$s</string>
+    <string name="settings_preset_cache_empty">暂无离线缓存 • 点击下载</string>
+    <string name="settings_preset_updating">正在更新预设…</string>
+    <string name="settings_preset_updated_count">已更新并缓存 %1$d 个预设。</string>
+    <string name="preset_picker_update">更新</string>
     <string name="settings_system_colors_title">使用系统颜色</string>
     <string name="settings_system_colors_summary">可用时使用系统 Material You 配色。</string>
     <string name="settings_color_style_title">颜色风格</string>

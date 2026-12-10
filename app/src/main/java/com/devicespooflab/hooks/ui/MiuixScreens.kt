@@ -142,6 +142,7 @@ fun MiuixListRow(
     onCheckedChange: ((Boolean) -> Unit)? = null,
     trailingText: String? = null,
     trailingTextMuted: Boolean = false,
+    loading: Boolean = false,
     onClick: (() -> Unit)? = null,
     showDivider: Boolean = true,
 ) {
@@ -179,6 +180,12 @@ fun MiuixListRow(
         },
         endActions = {
             when {
+                loading -> {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.5.dp,
+                        size = 20.dp,
+                    )
+                }
                 checked != null && onCheckedChange != null -> {
                     Switch(checked = checked, onCheckedChange = onCheckedChange)
                 }
@@ -216,7 +223,7 @@ fun MiuixListRow(
                 }
             }
         },
-        onClick = onClick,
+        onClick = if (loading) null else onClick,
     )
     if (showDivider) {
         HorizontalDivider(
@@ -1150,6 +1157,12 @@ fun MiuixAppSettingsScreen(appState: SpoofAppState, scaffoldPadding: PaddingValu
                     title = stringResource(R.string.settings_preset_source_title),
                     summary = AppSettingsStore.getPresetSourceUrl(context),
                     onClick = { presetSourceDialog = true },
+                )
+                MiuixListRow(
+                    title = stringResource(R.string.settings_preset_update_title),
+                    summary = appState.presetCacheSummary(context),
+                    loading = appState.refreshingPresets,
+                    onClick = { scope.launch { appState.refreshRemotePresets(true) } },
                     showDivider = false,
                 )
             }

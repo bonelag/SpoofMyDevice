@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -143,11 +144,13 @@ fun ConnectedSettingsRow(
     icon: ImageVector? = null,
     onClick: (() -> Unit)? = null,
     trailingText: String? = null,
+    loading: Boolean = false,
     checked: Boolean? = null,
     onCheckedChange: ((Boolean) -> Unit)? = null,
 ) {
     val shape = connectedCardShape(index, count)
     val rowClick: (() -> Unit)? = when {
+        loading -> null
         checked != null && onCheckedChange != null -> ({ onCheckedChange(!checked) })
         onClick != null -> onClick
         else -> null
@@ -204,6 +207,13 @@ fun ConnectedSettingsRow(
                 }
             }
             when {
+                loading -> {
+                    Spacer(Modifier.width(12.dp))
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.5.dp,
+                    )
+                }
                 checked != null && onCheckedChange != null -> {
                     Spacer(Modifier.width(12.dp))
                     Switch(checked = checked, onCheckedChange = onCheckedChange)

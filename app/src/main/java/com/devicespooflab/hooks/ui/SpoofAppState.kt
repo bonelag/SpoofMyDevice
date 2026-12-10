@@ -37,6 +37,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.LinkedHashMap
 import java.util.Locale
 import java.util.UUID
@@ -54,6 +56,12 @@ class SpoofAppState(val activity: AppCompatActivity) {
     var initError by mutableStateOf<String?>(null)
         private set
     var presets by mutableStateOf<List<DevicePreset>>(emptyList())
+        private set
+    var presetCacheCount by mutableStateOf(0)
+        private set
+    var presetCacheUpdatedAt by mutableStateOf(0L)
+        private set
+    var refreshingPresets by mutableStateOf(false)
         private set
     var loadedConfig by mutableStateOf<ConfigFileManager.LoadedConfig?>(null)
         private set
@@ -119,6 +127,7 @@ class SpoofAppState(val activity: AppCompatActivity) {
             val result = withContext(Dispatchers.IO) {
                 val localizedContext = localizedContext()
                 val loadedPresets = presetCatalog.load(localizedContext)
+                val cacheInfo = presetCatalog.readCacheInfo(activity)
                 val storedProfiles = AppProfileSession.ensureLoaded(
                     activity,
                     appProfileStore,
@@ -131,13 +140,15 @@ class SpoofAppState(val activity: AppCompatActivity) {
                     profile.content,
                     loadedPresets,
                 )
-                Triple(loadedPresets, storedProfiles, config)
+                InitBundle(loadedPresets, cacheInfo, storedProfiles, config)
             }
-            presets = result.first
-            profileState = result.second
-            loadedConfig = result.third
-            activeProfileId = result.second.profiles.first().id
-            editor.reset(result.third)
+            presets = result.presets
+            presetCacheCount = result.cacheInfo.presetCount
+            presetCacheUpdatedAt = result.cacheInfo.updatedAtMillis
+            profileState = result.profiles
+            loadedConfig = result.config
+            activeProfileId = result.profiles.profiles.first().id
+            editor.reset(result.config)
             initialized = true
             ready = true
         } catch (error: Throwable) {
@@ -146,12 +157,6 @@ class SpoofAppState(val activity: AppCompatActivity) {
             message = detail
         } finally {
             loading = false
-        }
-        if (ready) {
-            try {
-                refreshRemotePresets(false)
-            } catch (_: Throwable) {
-            }
         }
     }
 
@@ -384,6 +389,33 @@ class SpoofAppState(val activity: AppCompatActivity) {
         }
     }
 
+    suspend fun reconcileUninstalledApps() {
+        if (!initialized) {
+            return
+        }
+        val previousAssignments = profileState?.assignments
+        val updated = withContext(Dispatchers.IO) {
+            runCatching { appProfileStore.pruneUninstalledPackages(activity) }.getOrNull()
+        }
+        if (updated != null) {
+            AppProfileSession.update(updated)
+            profileState = updated
+        } else {
+            AppProfileSession.current()?.let { profileState = it }
+        }
+        val cacheInfo = withContext(Dispatchers.IO) { presetCatalog.readCacheInfo(activity) }
+        if (cacheInfo.updatedAtMillis != presetCacheUpdatedAt || cacheInfo.presetCount != presetCacheCount) {
+            val reloadedPresets = withContext(Dispatchers.IO) { presetCatalog.load(localizedContext()) }
+            presets = reloadedPresets
+            presetCacheCount = cacheInfo.presetCount
+            presetCacheUpdatedAt = cacheInfo.updatedAtMillis
+        }
+        val assignmentsChanged = updated != null && previousAssignments != updated.assignments
+        if (installedAppsLoaded && (assignmentsChanged || cachedInstalledApps == null)) {
+            refreshInstalledApps()
+        }
+    }
+
     private suspend fun loadProfile(profileId: String): Boolean {
         val storedProfiles = profileState ?: return false
         val profile = storedProfiles.findProfile(profileId) ?: return false
@@ -400,19 +432,57 @@ class SpoofAppState(val activity: AppCompatActivity) {
         return true
     }
 
+    suspend fun populatePresetsIfCacheEmpty() {
+        if (!initialized || presetCacheCount > 0 || refreshingPresets) {
+            return
+        }
+        refreshRemotePresets(userInitiated = false)
+    }
+
     suspend fun refreshRemotePresets(userInitiated: Boolean) {
-        val sourceUrl = AppSettingsStore.getPresetSourceUrl(activity)
-        val remotePresets = withContext(Dispatchers.IO) {
-            presetCatalog.refreshRemote(localizedContext(), sourceUrl)
+        if (refreshingPresets) {
+            return
         }
-        if (remotePresets.isNotEmpty()) {
-            presets = remotePresets
-            if (userInitiated) {
-                message = localizedContext().getString(R.string.settings_preset_source_updated)
+        refreshingPresets = true
+        try {
+            val sourceUrl = AppSettingsStore.getPresetSourceUrl(activity)
+            val result = withContext(Dispatchers.IO) {
+                presetCatalog.refreshRemoteDetailed(localizedContext(), sourceUrl)
             }
-        } else if (userInitiated) {
-            message = localizedContext().getString(R.string.settings_preset_source_empty)
+            if (result.presets.isNotEmpty()) {
+                presets = result.presets
+            }
+            presetCacheCount = result.remoteCount
+            presetCacheUpdatedAt = result.updatedAtMillis
+            if (userInitiated) {
+                message = if (result.isUpdatedFromNetwork) {
+                    localizedContext().getString(R.string.settings_preset_updated_count, result.remoteCount)
+                } else {
+                    localizedContext().getString(R.string.settings_preset_source_empty)
+                }
+            }
+        } catch (_: Throwable) {
+            if (userInitiated) {
+                message = localizedContext().getString(R.string.settings_preset_source_failed)
+            }
+        } finally {
+            refreshingPresets = false
         }
+    }
+
+    fun presetCacheSummary(context: Context): String {
+        if (refreshingPresets) {
+            return context.getString(R.string.settings_preset_updating)
+        }
+        if (presetCacheCount <= 0) {
+            return context.getString(R.string.settings_preset_cache_empty)
+        }
+        val formattedTime = if (presetCacheUpdatedAt > 0L) {
+            SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(Date(presetCacheUpdatedAt))
+        } else {
+            "-"
+        }
+        return context.getString(R.string.settings_preset_cache_summary, presetCacheCount, formattedTime)
     }
 
     suspend fun updatePresetSource(sourceUrl: String) {
@@ -475,6 +545,18 @@ class SpoofAppState(val activity: AppCompatActivity) {
             } else {
                 @Suppress("DEPRECATION")
                 packageManager.getInstalledPackages(0)
+            }
+            val installedPackageNames = packages.mapTo(HashSet(packages.size)) { it.packageName }
+            if (installedPackageNames.isNotEmpty()) {
+                val pruned = runCatching {
+                    appProfileStore.pruneUninstalledAssignments(activity, installedPackageNames)
+                }.getOrNull()
+                if (pruned != null) {
+                    AppProfileSession.update(pruned)
+                    withContext(Dispatchers.Main) {
+                        profileState = pruned
+                    }
+                }
             }
             packages.mapNotNull { packageInfo ->
                 val applicationInfo = packageInfo.applicationInfo ?: return@mapNotNull null
@@ -627,12 +709,24 @@ class SpoofAppState(val activity: AppCompatActivity) {
         info?.javaClass?.getMethod("getId")?.invoke(info) as? String
     }.getOrNull()
 
+    private data class InitBundle(
+        val presets: List<DevicePreset>,
+        val cacheInfo: DevicePresetCatalog.CacheInfo,
+        val profiles: AppProfileStore.State,
+        val config: ConfigFileManager.LoadedConfig,
+    )
+
     companion object {
         private val WIDEVINE_UUID = UUID(-0x121074568629b532L, -0x5c37d8232ae2de13L)
         private val installedAppsMutex = Mutex()
 
         @Volatile
         private var cachedInstalledApps: List<SafeAppEntry>? = null
+
+        @JvmStatic
+        fun invalidateInstalledAppsCache() {
+            cachedInstalledApps = null
+        }
     }
 }
 
@@ -840,6 +934,13 @@ class ProfileEditorState {
 
     private fun value(fieldId: String): String = values[fieldId].orEmpty().trim()
     private fun advancedValue(fieldId: String): String = advancedValues[fieldId].orEmpty().trim()
+
+    private data class InitBundle(
+        val presets: List<DevicePreset>,
+        val cacheInfo: DevicePresetCatalog.CacheInfo,
+        val profiles: AppProfileStore.State,
+        val config: ConfigFileManager.LoadedConfig,
+    )
 
     companion object {
         val profileFields = listOf(

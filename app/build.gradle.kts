@@ -23,8 +23,8 @@ android {
         applicationId = "com.spoofmydevice"
         minSdk = 26
         targetSdk = 37
-        versionCode = 15
-        versionName = "2.1.0"
+        versionCode = 16
+        versionName = "2.1.1"
         externalNativeBuild {
             cmake {
                 arguments += "-DSMD_SHADOWHOOK_DIR=" + shadowhookDirectory.get().asFile.absolutePath.replace('\\', '/')

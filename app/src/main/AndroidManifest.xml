@@ -67,6 +67,16 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".PackageRemovedReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.PACKAGE_FULLY_REMOVED" />
+                <action android:name="android.intent.action.PACKAGE_REMOVED" />
+                <data android:scheme="package" />
+            </intent-filter>
+        </receiver>
+
         <!-- Xposed Module metadata -->
         <meta-data
             android:name="xposedmodule"

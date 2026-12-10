@@ -360,3 +360,33 @@ All paths are repository-relative. Artifacts are debug-signed with APK Signature
   - `AppProfileAssignmentScreen.kt`: aligned Material 3 launch spinner `strokeWidth = 2.5.dp` and added matching `trackColor`.
 - Verification: Gradle `:app:testDebugUnitTest :app:assembleRelease :app:lintDebug --no-daemon` passed (`131/131` tests, `0` lint errors); rebuilt, 16KB-aligned, signed (`v2+v3`), installed on device `10AF8601XK003S1`, and updated `v2.1.0` release assets (`release/SpoofMyDevice-2.1.0-release.apk`, `19,196,976` bytes, SHA-256 `cebbbb124ed21c4fcf604f71fc29e2185e4645ba4810ccaf19f13a38d8eaa7c4`).
 - Repointed tag `v2.1.0` and re-published GitHub Release `v2.1.0` to include the spinner fix commit (`0b7cab4`) alongside `release/SpoofMyDevice-2.1.0-release.apk` (`SHA-256`: `cebbbb124ed21c4fcf604f71fc29e2185e4645ba4810ccaf19f13a38d8eaa7c4`).
+
+## Automatic Cleanup of Uninstalled App Profile Assignments (2026-12-11)
+
+- Problem: When a user uninstalled an app that had a per-app profile assignment, its entry persisted in `app_profiles.json` (`assignments` and `safe_mode.packages`), causing inflated `"Used by N apps"` counts in the Profiles tab even though only installed apps appeared under the `"Configured"` filter in the Apps tab.
+- Implementation:
+  - `AppProfileStore.java`: added pure testable helpers `removePackageConfig(state, packageName)` and `pruneAssignments(state, installedPackages)`, plus synchronized `removePackageAssignment`, `pruneUninstalledAssignments`, and `pruneUninstalledPackages`; integrated automatic `PackageManager` reconciliation into `loadLocked` (checking `getApplicationInfo(pkg, 0)` only after confirming self-package resolution succeeds, removing solely on `PackageManager.NameNotFoundException` so disabled/frozen apps and transient PM errors never drop assignments, and persisting + re-exporting shared mirrors whenever pruned).
+  - `PackageRemovedReceiver.java` & `AndroidManifest.xml`: registered manifest receiver for `ACTION_PACKAGE_FULLY_REMOVED` and `ACTION_PACKAGE_REMOVED` (`scheme="package"`), explicitly ignoring `Intent.EXTRA_REPLACING == true` so app upgrades keep their profiles; clears the uninstalled package on a background executor via `goAsync()`, updates `AppProfileSession`, and invalidates `SpoofAppState`'s installed-app cache.
+  - `SpoofAppState.kt` & `MainActivity.kt`: added `invalidateInstalledAppsCache()`, reconciled uninstalled assignments during `loadInstalledApps()`, and added `ON_RESUME` lifecycle reconciliation (`reconcileUninstalledApps()`) so returning to SpoofMyDevice immediately refreshes profile counts and app lists.
+  - Added `AppProfileStorePruningTest.java` covering single-package removal, bulk pruning, safe-mode cleanup, and empty-set no-op safety.
+- Verification:
+  - Gradle `:app:testDebugUnitTest :app:assembleRelease :app:lintDebug --no-daemon`: BUILD SUCCESSFUL (`29` suites / `134` tests, `0` failures/errors/skips, `0` lint errors / `115` warnings).
+  - Built & signed `release/SpoofMyDevice-2.1.0-release.apk` (`19,196,976` bytes, SHA-256 `ad55e9b19a261d3151bd13101ff4e6a72b8d06c4be67aa161221ba469c0951c2`, 16KB aligned, v2+v3 verified). Local changes uncommitted pending user confirmation.
+
+## Cache-First Offline Preset Loading & Manual Update UI (2026-12-11)
+
+- Problem: `SpoofAppState.initialize()` unconditionally ran `refreshRemotePresets(false)` on every app launch and every `ProfileEditorActivity` launch even when `remote_device_presets.json` already existed, forcing repeated GitHub API + JSON downloads and stalling editor opening offline.
+- Implementation:
+  - `DevicePresetCatalog.java`: added `CacheInfo` (`presetCount`, `updatedAtMillis`, `sourceUrl`) and `RefreshResult` (`presets`, `remoteCount`, `updatedFromNetwork`, `updatedAtMillis`, `sourceUrl`), atomic disk cache writes via `AtomicProfileStateWriter`, a synchronized in-memory cache keyed by file path/mtime/length for instant cross-activity loads, and non-destructive offline fallback in `refreshRemoteDetailed(...)` (never overwrites existing cache when offline or remote fetch fails).
+  - `SpoofAppState.kt` & `MainActivity.kt`: removed unconditional remote fetch from `initialize()` so cached presets load immediately with zero network traffic; added `populatePresetsIfCacheEmpty()` (non-blocking first-run fetch ONLY when no cache exists), live `presetCacheCount` / `presetCacheUpdatedAt` / `refreshingPresets` state, `presetCacheSummary(context)` formatter, and cross-activity cache sync on resume.
+  - Material 3 & MIUIX UI (`UiComponents.kt`, `AppSettingsScreen.kt`, `MiuixScreens.kt`, `ProfileEditorScreen.kt`, `MiuixSubScreens.kt`, all 5 `strings.xml` locales): added `loading` spinner support to `ConnectedSettingsRow` and `MiuixListRow` (using MIUIX explicit `size = 20.dp`), added manual **"Update presets"** row showing cached preset count & last update time right under Preset Source URL in Settings, and added a manual **"Update"** button directly inside the Preset Picker dialog footer on both UI styles.
+  - Added `DevicePresetCatalogCacheTest.java` verifying atomic cache round-trip, metadata extraction, and corrupt-file safety.
+- Verification:
+  - Gradle `:app:testDebugUnitTest :app:assembleRelease :app:lintDebug --no-daemon`: BUILD SUCCESSFUL (`30` suites / `136` tests, `0` failures/errors/skips, `0` lint errors / `117` warnings, `git diff --check` clean).
+  - Signed release APK: `release/SpoofMyDevice-2.1.0-release.apk` (`19,201,072` bytes, SHA-256 `541681b26bcdd5b7dcdc195836edffde66ff5939690af8ebc7955c4d900e661b`, 16KB aligned, v2+v3 verified). Local changes uncommitted pending user confirmation.
+
+## Release v2.1.1 (2026-12-11)
+
+- Bumped `versionCode` `15 -> 16` and `versionName` `"2.1.0" -> "2.1.1"` in `app/build.gradle.kts` and updated the version badge in `README.md`.
+- Verified `:app:testDebugUnitTest :app:assembleRelease :app:lintDebug --no-daemon`: `30` suites / `136` tests (`0` failures/errors/skips), `0` lint errors (`117` warnings), `aapt2` confirmed `versionCode='16' versionName='2.1.1'`.
+- Release artifact: `release/SpoofMyDevice-2.1.1-release.apk` (`19,201,072` bytes, SHA-256 `efc0234e90c65a315d2c271896a72f442ceaa85ceb654c13ca00c1af29dcdaf2`, 16KB `zipalign -c -P 16 4` passed, v2+v3 signed with cert `6fd52f5e...216cf`).
